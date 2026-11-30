@@ -1,0 +1,85 @@
+.TH WMVPN 1 "November 2026" "wmvpn 0.1" "User Commands"
+.SH NAME
+wmvpn \- GlobalProtect VPN frontend as a Window Maker dockapp
+.SH SYNOPSIS
+.B wmvpn
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+.B wmvpn
+shows whether Palo Alto Networks' GlobalProtect VPN is connected and offers a
+single button to connect, disconnect, or abandon a connection in progress.
+It drives the
+.BR globalprotect (1)
+command line client.
+.PP
+The display shows a padlock and a status word:
+.TP
+.B ON
+connected; the padlock is closed and green.
+.TP
+.B OFF
+disconnected.
+.TP
+.BR CONN ", " AUTH ", " PUSH ", " PHONE ", " CODE ", " DISC
+connecting, waiting for a dialog, waiting for a push or phone call to be
+approved, checking a passcode, or disconnecting; the padlock blinks amber.
+.TP
+.B ERR
+the last attempt failed.
+.PP
+When GlobalProtect asks for credentials,
+.BR wmvpn-askpass (1)
+opens a dialog for the username, password and second factor.  When it asks
+only for the second factor, the default given by
+.B \-\-factor
+is sent without asking, unless that is
+.BR ask ,
+or the previous push or phone call failed, in which case a dialog offers
+Push, Phone or a passcode.
+.PP
+Between attempts the status is polled with
+.BR "globalprotect show \-\-status" ,
+so changes made elsewhere are reflected on the dock.
+.SH OPTIONS
+.TP
+.BR \-p ", " \-\-portal " \fIHOST\fR"
+Portal to connect to.  By default GlobalProtect uses the one it last used.
+.TP
+.BR \-u ", " \-\-username " \fIUSER\fR"
+Username to log in as.
+.TP
+.BR \-f ", " \-\-factor " \fBpush\fR|\fBphone\fR|\fBask\fR"
+Second factor to answer the challenge with (default:
+.BR push ).
+.TP
+.BR \-i ", " \-\-interval " \fISECONDS\fR"
+Seconds between status checks (default: 5).
+.TP
+.BR \-g ", " \-\-gp " \fIPATH\fR"
+The GlobalProtect client (default:
+.BR globalprotect ).
+.TP
+.BR \-w ", " \-\-windowed
+Run in an ordinary window rather than as a dockapp.
+.TP
+.BR \-h ", " \-\-help
+Show a summary of options and exit.
+.TP
+.BR \-v ", " \-\-version
+Show the version and exit.
+.SH ENVIRONMENT
+.TP
+.B WMVPN_ASKPASS
+The dialog program to use instead of
+.BR wmvpn-askpass .
+.TP
+.B G_MESSAGES_DEBUG
+Set to
+.B all
+to log the conversation with the client.  Answers are never logged.
+.SH SEE ALSO
+.BR wmvpn-askpass (1),
+.BR globalprotect (1),
+.BR wmaker (1)
+.SH AUTHOR
+Doug Torrance <dtorrance9@gatech.edu>

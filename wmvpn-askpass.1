@@ -1,0 +1,67 @@
+.TH WMVPN-ASKPASS 1 "November 2026" "wmvpn 0.1" "User Commands"
+.SH NAME
+wmvpn-askpass \- credential and second factor prompts for wmvpn
+.SH SYNOPSIS
+.B wmvpn-askpass
+[\fIPROMPT\fR]
+.br
+.B wmvpn-askpass \-\-credentials
+[\fB\-\-username\fR \fIUSER\fR] [\fB\-\-lock\-username\fR | \fB\-\-no\-username\fR]
+[\fB\-\-factor\fR \fBpush\fR|\fBphone\fR] [\fB\-\-title\fR \fITITLE\fR]
+[\fB\-\-message\fR \fITEXT\fR]
+.br
+.B wmvpn-askpass \-\-factor\-only
+[\fB\-\-factor\fR \fBpush\fR|\fBphone\fR] [\fB\-\-title\fR \fITITLE\fR]
+[\fB\-\-message\fR \fITEXT\fR]
+.SH DESCRIPTION
+.B wmvpn-askpass
+is the WINGs dialog that
+.BR wmvpn (1)
+opens when GlobalProtect needs something from the user.  It writes the
+answers to standard output, one per line, and exits with status 0, or exits
+with status 1 if the user cancels.
+.PP
+The second factor is written as
+.BR push ,
+.BR phone ,
+or the passcode itself, which is what GlobalProtect's challenge accepts.
+Typing in the passcode field selects Passcode.
+.TP
+.B \-\-credentials
+Ask for a username, password and second factor, and print all three.
+.TP
+.B \-\-factor\-only
+Ask for the second factor alone.
+.TP
+.I PROMPT
+With neither, show
+.I PROMPT
+above a single masked field and print what is typed.  This follows the
+askpass convention of
+.BR ssh (1)
+and
+.BR sudo (8).
+.SH OPTIONS
+.TP
+.BI \-\-username " USER"
+Fill in the username.
+.TP
+.B \-\-lock\-username
+Show the username but do not allow it to be changed.
+.TP
+.B \-\-no\-username
+Leave out the username field; an empty line is printed in its place.
+.TP
+.BR \-\-factor " \fBpush\fR|\fBphone\fR"
+Which factor to select initially (default:
+.BR push ).
+.TP
+.BI \-\-title " TITLE"
+Heading, such as the portal name.
+.TP
+.BI \-\-message " TEXT"
+Line of explanation under the heading.
+.SH SEE ALSO
+.BR wmvpn (1)
+.SH AUTHOR
+Doug Torrance <dtorrance9@gatech.edu>

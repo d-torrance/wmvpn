@@ -1,0 +1,141 @@
+/* wmvpn - GlobalProtect VPN frontend as a Window Maker dockapp
+ * Copyright (C) 2026 Doug Torrance <dtorrance9@gatech.edu>
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ * USA.
+ */
+
+#include <libdockapp/dockapp.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "wmvpn.h"
+#include "wmvpn-gp.h"
+#include "wmvpn-loop.h"
+#include "wmvpn-ui.h"
+
+#define DEFAULT_INTERVAL 5
+
+static gboolean button_held;
+
+static gboolean in_button(int x, int y)
+{
+	return x >= BUTTON_X && x < BUTTON_X + BUTTON_WIDTH &&
+		y >= BUTTON_Y && y < BUTTON_Y + BUTTON_HEIGHT;
+}
+
+/* Behave like any other push button: act on release, and only if the
+   pointer is still over it, so a press can be abandoned by sliding off. */
+static void button_press(int button, int state, int x, int y)
+{
+	(void)state;
+
+	if (button != Button1 || !in_button(x, y))
+		return;
+
+	button_held = TRUE;
+	wmvpn_ui_set_pressed(TRUE);
+}
+
+static void motion(int x, int y)
+{
+	if (button_held)
+		wmvpn_ui_set_pressed(in_button(x, y));
+}
+
+static void button_release(int button, int state, int x, int y)
+{
+	(void)state;
+
+	if (button != Button1 || !button_held)
+		return;
+
+	button_held = FALSE;
+	wmvpn_ui_set_pressed(FALSE);
+
+	if (in_button(x, y) && wmvpn_ui_button_enabled())
+		wmvpn_gp_activate();
+}
+
+/* libdockapp calls this when our window is destroyed.  Without a non-NULL
+   destroy callback it does not even select StructureNotifyMask. */
+static void destroy(void)
+{
+	wmvpn_loop_quit();
+}
+
+static FactorMode parse_factor(const char *factor)
+{
+	if (!factor || strcmp(factor, "push") == 0)
+		return FACTOR_PUSH;
+	if (strcmp(factor, "phone") == 0)
+		return FACTOR_PHONE;
+	if (strcmp(factor, "ask") == 0)
+		return FACTOR_ASK;
+
+	DAError("--factor must be push, phone or ask, not \"%s\"", factor);
+
+	return FACTOR_PUSH;
+}
+
+int main(int argc, char *argv[])
+{
+	DACallbacks callbacks = {destroy, button_press, button_release,
+				 motion, NULL, NULL, NULL};
+	char *portal = NULL, *username = NULL, *factor = NULL;
+	char *gp = "globalprotect";
+	int interval = DEFAULT_INTERVAL;
+	DAProgramOption options[] = {
+		{"-p", "--portal", "portal to connect to (default: the one "
+		 "GlobalProtect last used)", DOString, False, {&portal}},
+		{"-u", "--username", "username to log in as", DOString, False,
+		 {&username}},
+		{"-f", "--factor", "second factor: push, phone or ask "
+		 "(default: push)", DOString, False, {&factor}},
+		{"-i", "--interval", "seconds between status checks "
+		 "(default: 5)", DONatural, False, {&interval}},
+		{"-g", "--gp", "the GlobalProtect client "
+		 "(default: globalprotect)", DOString, False, {&gp}},
+	};
+	GpConfig config;
+
+	DAParseArguments(argc, argv, options, G_N_ELEMENTS(options),
+			 "GlobalProtect VPN frontend as a Window Maker dockapp",
+			 PACKAGE_STRING);
+
+	config.gp = gp;
+	config.portal = portal;
+	config.username = username;
+	config.factor = parse_factor(factor);
+	config.interval = interval > 0 ? interval : DEFAULT_INTERVAL;
+
+	DAInitialize(NULL, PACKAGE_NAME, DOCKAPP_WIDTH, DOCKAPP_HEIGHT,
+		     argc, argv);
+	DASetCallbacks(&callbacks);
+
+	wmvpn_ui_init();
+	wmvpn_gp_init(&config, wmvpn_ui_render);
+	wmvpn_ui_render();
+	DAShow();
+
+	/* DASetCallbacks() above is what calls XSelectInput(), so it is still
+	   required even though we do not use libdockapp's event loop. */
+	wmvpn_loop_attach_x_source(DADisplay);
+	wmvpn_loop_run();
+
+	wmvpn_gp_shutdown();
+
+	return EXIT_SUCCESS;
+}
