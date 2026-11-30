@@ -29,12 +29,6 @@ You need libdockapp, WINGs, glib/gio and Xlib/Xpm development files:
     ./configure
     make
 
-### Without root
+## License
 
-`../deps/setup.sh` downloads the Ubuntu development packages with
-`apt-get download` and unpacks them into `../deps/root`.  The headers match
-the libraries already installed on the system.  libdockapp is linked
-statically, because its runtime library is not normally installed.  Then:
-
-    PKG_CONFIG_PATH=$PWD/../deps/root/usr/lib/x86_64-linux-gnu/pkgconfig:$PWD/../deps/root/usr/share/pkgconfig \
-        ./configure
+GPL-2.0-or-later; see [COPYING](COPYING).
