@@ -15,18 +15,22 @@ openconnect's AnyConnect and GlobalProtect, or Palo Alto Networks' own
 .BR globalprotect (1)
 command line client.
 .PP
-While connected, the top of the display shows the name of the connection
-in green, scrolling if it is too long, or with GlobalProtect the portal.
-Otherwise it shows a status word:
+While connected, the top of the display shows the name of the connection,
+scrolling if it is too long, or with GlobalProtect the portal.  Otherwise it
+shows a status word:
 .TP
 .B OFF
 disconnected.
 .TP
 .BR CONN ", " AUTH ", " PUSH ", " PHONE ", " CODE ", " DISC
 connecting, waiting for a dialog, waiting for a push or phone call to be
-approved, checking a passcode, or disconnecting; the word blinks amber.
+approved, checking a passcode, or disconnecting.
 .TP
 .B ERR
+the last attempt failed.
+.PP
+The LED beside it is green when connected, unlit when disconnected,
+blinking amber while connecting, logging in or disconnecting, and red when
 the last attempt failed.
 .PP
 Below it, a graph scrolls the traffic of the last minute, received in light

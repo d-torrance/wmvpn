@@ -29,12 +29,17 @@
 #define FACE_Y 4
 #define FACE_SIZE 56
 
-/* A short sunken panel along the top, for the connection's name or the
-   status word. */
+/* Along the top, as in wmifs and wmppp: a short sunken panel for the
+   connection's name or the status word, and a smaller one beside it for an
+   LED that shows the state. */
+#define LED_WIDTH 11
 #define TOP_X FACE_X
 #define TOP_Y FACE_Y
-#define TOP_WIDTH FACE_SIZE
+#define TOP_WIDTH (FACE_SIZE - 1 - LED_WIDTH)
 #define TOP_HEIGHT 13
+#define LED_X (TOP_X + TOP_WIDTH + 1)
+#define LED_Y TOP_Y
+#define LED_HEIGHT TOP_HEIGHT
 
 /* The sunken display below it: the traffic graph, and the interface and
    connection time under that. */

@@ -26,19 +26,18 @@
 #include "wmvpn-net.h"
 #include "wmvpn-ui.h"
 
-/* The displays follow wmifs and wmppp: two shades of teal on near black.
-   The top row, the connection's name or the status word, takes its colour
-   from the state instead. */
+/* The displays follow wmifs and wmppp: two shades of teal on near black,
+   with an LED that shows the state. */
 #define COLOR_LCD_BG "#202020"
 #define COLOR_GRID "#004941"
-#define COLOR_LABEL_DIM "#7f7f7f"
-#define COLOR_ON "#00e500"
-#define COLOR_OFF "#7f7f7f"
-#define COLOR_BUSY "#ffb000"
-#define COLOR_BUSY_DIM "#4c3500"
-#define COLOR_ERROR "#ff3030"
-#define COLOR_RX "#20b2ae"
-#define COLOR_TX "#188a86"
+#define COLOR_TEXT "#20b2ae"
+#define COLOR_TEXT_DIM "#188a86"
+#define COLOR_RX COLOR_TEXT
+#define COLOR_TX COLOR_TEXT_DIM
+#define COLOR_LED_ON "#00eb00"
+#define COLOR_LED_OFF "#283c38"
+#define COLOR_LED_BUSY "#ffb000"
+#define COLOR_LED_ERROR "#ff3030"
 
 /* Window Maker's own bevel colours, as in its title bars and WINGs. */
 #define COLOR_FACE "#aeaaae"
@@ -49,8 +48,8 @@
 
 #define BLINK_MS 500
 
-/* A name too long for the top row scrolls by a pixel this often, with this much
-   space before it comes round again. */
+/* A name too long for the top row scrolls by a pixel this often, with this
+   much space before it comes round again. */
 #define SCROLL_MS 100
 #define SCROLL_GAP 18
 
@@ -66,6 +65,17 @@
 
 /* The icons are stencils: what is not None is painted in whatever colour
    the state calls for. */
+static char *led_xpm[] = {
+	"5 5 2 1",
+	". c None",
+	"# c #000000",
+	".###.",
+	"#####",
+	"#####",
+	"#####",
+	".###.",
+};
+
 static char *connect_xpm[] = {
 	"4 7 2 1",
 	". c None",
@@ -101,7 +111,7 @@ static const char *fixed_interface;	/* --interface, or NULL */
 static Pixmap frame;
 static GC gc;
 static XFontStruct *small_font, *name_font;
-static Icon connect_icon, stop_icon;
+static Icon led_icon, connect_icon, stop_icon;
 static UiButton pressed;
 static gboolean blink_on;
 static guint blink_timer;
@@ -236,18 +246,18 @@ static const char *status_word(VpnState state)
 	}
 }
 
-static const char *status_color(VpnState state)
+static const char *led_color(VpnState state)
 {
 	if (busy(state))
-		return COLOR_BUSY;
+		return blink_on ? COLOR_LED_BUSY : COLOR_LED_OFF;
 
 	switch (state) {
 	case VPN_CONNECTED:
-		return COLOR_ON;
+		return COLOR_LED_ON;
 	case VPN_ERROR:
-		return COLOR_ERROR;
+		return COLOR_LED_ERROR;
 	default:
-		return COLOR_OFF;
+		return COLOR_LED_OFF;
 	}
 }
 
@@ -289,7 +299,7 @@ static gboolean blink(gpointer user_data)
 	return G_SOURCE_CONTINUE;
 }
 
-/* Blink the status word only while something is happening. */
+/* Blink the LED only while something is happening. */
 static void update_blink(VpnState state)
 {
 	if (busy(state) && !blink_timer) {
@@ -458,7 +468,7 @@ static void draw_rate(void)
 
 	fill(COLOR_LCD_BG, RATE_X, RATE_Y, RATE_WIDTH, RATE_HEIGHT);
 	bevel(RATE_X, RATE_Y, RATE_WIDTH, RATE_HEIGHT, FALSE);
-	text(small_font, COLOR_RX, rate,
+	text(small_font, COLOR_TEXT, rate,
 	     RATE_X + RATE_WIDTH - 3 - text_width(small_font, rate),
 	     RATE_Y + RATE_HEIGHT - 3);
 }
@@ -479,20 +489,24 @@ void wmvpn_ui_render(void)
 {
 	VpnState state = backend->state();
 	const char *name = backend->name();
-	const char *top_color = status_color(state);
 	int uptime_x;
 	char uptime[8];
 
 	update_blink(state);
-	if (busy(state) && !blink_on)
-		top_color = COLOR_BUSY_DIM;
 
 	/* the top row: which VPN while it is up, and otherwise what it is
 	   doing */
 	fill(COLOR_LCD_BG, TOP_X, TOP_Y, TOP_WIDTH, TOP_HEIGHT);
 	bevel(TOP_X, TOP_Y, TOP_WIDTH, TOP_HEIGHT, FALSE);
 	draw_top_row(state == VPN_CONNECTED && name ? name : status_word(state),
-		     top_color);
+		     COLOR_TEXT);
+
+	/* and the LED beside it */
+	fill(COLOR_LCD_BG, LED_X, LED_Y, LED_WIDTH, LED_HEIGHT);
+	bevel(LED_X, LED_Y, LED_WIDTH, LED_HEIGHT, FALSE);
+	draw_icon(&led_icon, led_color(state),
+		  LED_X + (LED_WIDTH - led_icon.width) / 2,
+		  LED_Y + (LED_HEIGHT - led_icon.height) / 2);
 
 	/* the display */
 	fill(COLOR_LCD_BG, DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT);
@@ -505,11 +519,11 @@ void wmvpn_ui_render(void)
 	uptime_x = DISPLAY_X + DISPLAY_WIDTH - 3 -
 		text_width(small_font, uptime);
 	if (interface())
-		text_clipped(small_font, COLOR_LABEL_DIM, interface(),
+		text_clipped(small_font, COLOR_TEXT_DIM, interface(),
 			     DISPLAY_X + 3, DISPLAY_Y + DISPLAY_HEIGHT - 3,
 			     uptime_x - 2 - (DISPLAY_X + 3));
-	text(small_font, state == VPN_CONNECTED ? COLOR_ON : COLOR_OFF, uptime,
-	     uptime_x, DISPLAY_Y + DISPLAY_HEIGHT - 3);
+	text(small_font, state == VPN_CONNECTED ? COLOR_TEXT : COLOR_TEXT_DIM,
+	     uptime, uptime_x, DISPLAY_Y + DISPLAY_HEIGHT - 3);
 
 	/* below it */
 	draw_rate();
@@ -541,6 +555,7 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	small_font = load_font("5x8");
 	name_font = load_font("6x10");
 
+	load_icon(&led_icon, led_xpm);
 	load_icon(&connect_icon, connect_xpm);
 	load_icon(&stop_icon, stop_xpm);
 
@@ -554,6 +569,8 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	XSetForeground(DADisplay, mask_gc, 1);
 	XFillRectangle(DADisplay, mask, mask_gc, TOP_X, TOP_Y, TOP_WIDTH,
 		       TOP_HEIGHT);
+	XFillRectangle(DADisplay, mask, mask_gc, LED_X, LED_Y, LED_WIDTH,
+		       LED_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, DISPLAY_X, DISPLAY_Y,
 		       DISPLAY_WIDTH, DISPLAY_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, RATE_X, RATE_Y, RATE_WIDTH,
