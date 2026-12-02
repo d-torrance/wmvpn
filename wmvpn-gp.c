@@ -954,13 +954,18 @@ static void gp_shutdown(void)
 		g_subprocess_force_exit(details_proc);
 }
 
+static const char *gp_name(void)
+{
+	return config.portal ? config.portal : "GlobalProtect";
+}
+
 static const char *gp_interface(void)
 {
 	return GP_INTERFACE;
 }
 
 static const VpnBackend backend = {
-	gp_state, gp_connected_since, gp_interface, gp_can_connect,
+	gp_name, gp_state, gp_connected_since, gp_interface, gp_can_connect,
 	gp_can_stop, gp_connect, gp_stop, gp_shutdown
 };
 

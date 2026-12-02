@@ -29,8 +29,9 @@
 #define FACE_Y 4
 #define FACE_SIZE 56
 
-/* The sunken display: the padlock, the status word and the activity lights
-   above the traffic graph, and the interface and connection time below. */
+/* The sunken display: the connection's name or the status word and the
+   activity lights above the traffic graph, and the interface and connection
+   time below. */
 #define DISPLAY_X FACE_X
 #define DISPLAY_Y FACE_Y
 #define DISPLAY_WIDTH FACE_SIZE

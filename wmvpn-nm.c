@@ -237,6 +237,13 @@ static char *find_interface(void)
 	return name;
 }
 
+static const char *nm_name(void)
+{
+	NMConnection *connection = find_connection();
+
+	return connection ? nm_connection_get_id(connection) : wanted;
+}
+
 static VpnState nm_state(void)
 {
 	return state;
@@ -336,7 +343,7 @@ static void nm_shutdown(void)
 }
 
 static const VpnBackend backend = {
-	nm_state, nm_connected_since, nm_interface, nm_can_connect,
+	nm_name, nm_state, nm_connected_since, nm_interface, nm_can_connect,
 	nm_can_stop, nm_connect, nm_stop, nm_shutdown
 };
 

@@ -26,8 +26,9 @@
 #include "wmvpn-net.h"
 #include "wmvpn-ui.h"
 
-/* The display follows wmnm: sea green on near black.  The padlock and the
-   status word take their colour from the state instead. */
+/* The display follows wmnm: sea green on near black.  The top row, the
+   connection's name or the status word, takes its colour from the state
+   instead. */
 #define COLOR_LCD_BG "#181818"
 #define COLOR_GRID "#203c3a"
 #define COLOR_LABEL_DIM "#7f7f7f"
@@ -49,44 +50,23 @@
 
 #define BLINK_MS 500
 
+/* A name too long for the top row scrolls by a pixel this often, with this much
+   space before it comes round again. */
+#define SCROLL_MS 100
+#define SCROLL_GAP 18
+
+/* The top row, left of the activity lights. */
+#define NAME_X (DISPLAY_X + 3)
+#define NAME_Y (DISPLAY_Y + 1)
+#define NAME_WIDTH 43
+#define NAME_HEIGHT 12
+
 /* Never scale the graph below this many bytes a second, so that a trickle
    of keepalives does not fill it. */
 #define GRAPH_MIN_PEAK 1024
 
 /* The icons are stencils: what is not None is painted in whatever colour
    the state calls for. */
-static char *lock_closed_xpm[] = {
-	"7 10 2 1",
-	". c None",
-	"# c #000000",
-	".......",
-	"..###..",
-	".#...#.",
-	".#...#.",
-	"#######",
-	"#######",
-	"###.###",
-	"###.###",
-	"#######",
-	"#######",
-};
-
-static char *lock_open_xpm[] = {
-	"7 10 2 1",
-	". c None",
-	"# c #000000",
-	"..###..",
-	".#...#.",
-	".#...#.",
-	".#.....",
-	"#######",
-	"#######",
-	"###.###",
-	"###.###",
-	"#######",
-	"#######",
-};
-
 static char *tx_xpm[] = {
 	"5 3 2 1",
 	". c None",
@@ -139,12 +119,14 @@ static const VpnBackend *backend;
 static const char *fixed_interface;	/* --interface, or NULL */
 static Pixmap frame;
 static GC gc;
-static XFontStruct *small_font, *status_font;
-static Icon lock_closed, lock_open, tx_icon, rx_icon, connect_icon,
-	stop_icon;
+static XFontStruct *small_font, *name_font;
+static Icon tx_icon, rx_icon, connect_icon, stop_icon;
 static UiButton pressed;
 static gboolean blink_on;
 static guint blink_timer;
+static char *scroll_text;
+static int scroll_offset;
+static guint scroll_timer;
 
 /* Bytes a second through the tunnel, oldest first. */
 static guint64 rx_history[GRAPH_WIDTH], tx_history[GRAPH_WIDTH];
@@ -326,7 +308,7 @@ static gboolean blink(gpointer user_data)
 	return G_SOURCE_CONTINUE;
 }
 
-/* Blink the padlock only while something is happening. */
+/* Blink the status word only while something is happening. */
 static void update_blink(VpnState state)
 {
 	if (busy(state) && !blink_timer) {
@@ -341,6 +323,49 @@ static void update_blink(VpnState state)
 static const char *interface(void)
 {
 	return fixed_interface ? fixed_interface : backend->interface();
+}
+
+static gboolean scroll(gpointer user_data)
+{
+	(void)user_data;
+
+	scroll_offset++;
+	wmvpn_ui_render();
+
+	return G_SOURCE_CONTINUE;
+}
+
+/* The top row, scrolling if it is too long for it. */
+static void draw_top_row(const char *name, const char *color)
+{
+	XRectangle row = {NAME_X, NAME_Y, NAME_WIDTH, NAME_HEIGHT};
+	int baseline = DISPLAY_Y + 3 + name_font->ascent;
+	int width = text_width(name_font, name);
+
+	if (g_strcmp0(name, scroll_text) != 0) {
+		g_free(scroll_text);
+		scroll_text = g_strdup(name);
+		scroll_offset = 0;
+	}
+
+	if (width <= NAME_WIDTH) {
+		if (scroll_timer) {
+			g_source_remove(scroll_timer);
+			scroll_timer = 0;
+		}
+		text(name_font, color, name, NAME_X, baseline);
+		return;
+	}
+
+	if (!scroll_timer)
+		scroll_timer = g_timeout_add(SCROLL_MS, scroll, NULL);
+	scroll_offset %= width + SCROLL_GAP;
+
+	XSetClipRectangles(DADisplay, gc, 0, 0, &row, 1, Unsorted);
+	text(name_font, color, name, NAME_X - scroll_offset, baseline);
+	text(name_font, color, name,
+	     NAME_X - scroll_offset + width + SCROLL_GAP, baseline);
+	XSetClipMask(DADisplay, gc, None);
 }
 
 /* Take a sample of the traffic every second and scroll it into the
@@ -435,24 +460,22 @@ static void draw_button(UiButton button, int x, const Icon *icon)
 void wmvpn_ui_render(void)
 {
 	VpnState state = backend->state();
-	const char *word = status_word(state);
-	const char *lock_color = status_color(state);
+	const char *name = backend->name();
+	const char *top_color = status_color(state);
 	int last = GRAPH_WIDTH - 1, uptime_x;
 	char uptime[8];
 
 	update_blink(state);
 	if (busy(state) && !blink_on)
-		lock_color = COLOR_BUSY_DIM;
+		top_color = COLOR_BUSY_DIM;
 
 	/* the display */
 	fill(COLOR_LCD_BG, DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 	bevel(DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT, FALSE);
 
-	draw_icon(state == VPN_CONNECTED ? &lock_closed : &lock_open,
-		  lock_color, DISPLAY_X + 3, DISPLAY_Y + 2);
-	text(status_font, status_color(state), word,
-	     DISPLAY_X + 12 + (34 - text_width(status_font, word)) / 2,
-	     DISPLAY_Y + 3 + status_font->ascent);
+	/* which VPN while it is up, and otherwise what it is doing */
+	draw_top_row(state == VPN_CONNECTED && name ? name : status_word(state),
+		  top_color);
 	draw_icon(&tx_icon, tx_history[last] ? COLOR_TX : COLOR_LED_OFF,
 		  DISPLAY_X + 48, DISPLAY_Y + 3);
 	draw_icon(&rx_icon, rx_history[last] ? COLOR_RX : COLOR_LED_OFF,
@@ -498,10 +521,8 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	frame = DAMakePixmap();
 	gc = XCreateGC(DADisplay, frame, 0, NULL);
 	small_font = load_font("5x8");
-	status_font = load_font("6x10");
+	name_font = load_font("6x10");
 
-	load_icon(&lock_closed, lock_closed_xpm);
-	load_icon(&lock_open, lock_open_xpm);
 	load_icon(&tx_icon, tx_xpm);
 	load_icon(&rx_icon, rx_xpm);
 	load_icon(&connect_icon, connect_xpm);

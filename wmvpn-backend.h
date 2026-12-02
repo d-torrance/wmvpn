@@ -43,6 +43,9 @@ typedef void (*VpnChangedFunc)(void);
 
 /* One way of driving a VPN: GlobalProtect's own client, or NetworkManager. */
 typedef struct {
+	/* What is being driven, such as the connection's name. */
+	const char *(*name)(void);
+
 	VpnState (*state)(void);
 
 	/* When the tunnel came up, on the g_get_monotonic_time() clock, or 0
