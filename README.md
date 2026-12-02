@@ -25,7 +25,7 @@ Options are given on the command line; Window Maker's dock remembers them
 
 You need libdockapp, WINGs, glib/gio and Xlib/Xpm development files:
 
-    autoreconf -i
+    ./autogen.sh
     ./configure
     make
 

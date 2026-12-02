@@ -23,4 +23,4 @@ wmvpn_askpass_LDADD = $(WINGS_LIBS) $(x11_LIBS)
 
 dist_man1_MANS = wmvpn.1 wmvpn-askpass.1
 
-EXTRA_DIST = README.md
+EXTRA_DIST = README.md autogen.sh
