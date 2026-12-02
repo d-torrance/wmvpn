@@ -22,7 +22,13 @@ the usual case connecting is one click and a tap on your phone.
           [--interval SECONDS] [--gp PATH]
 
 Options are given on the command line; Window Maker's dock remembers them
-(Settings → "Application path and arguments").  wmvpn never stores passwords itself.
+(Settings → "Application path and arguments").  wmvpn never stores
+passwords itself.
+
+For NetworkManager VPNs that log in through a plugin, you also need the
+plugin's GNOME package, such as `network-manager-openconnect-gnome` on
+Debian and Ubuntu.  It provides the login dialog that wmvpn runs, and lets
+`nm-connection-editor` create the connection in the first place.
 
 ## Building
 

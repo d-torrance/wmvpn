@@ -52,6 +52,13 @@ password or a login, it runs the authentication dialog of the VPN's plugin,
 as
 .BR nm-applet (1)
 would, so no other agent need be running.
+That dialog comes with the GNOME part of the plugin, packaged separately
+from the plugin itself, for example as
+.B network-manager-openconnect-gnome
+on Debian and Ubuntu, which also lets
+.BR nm-connection-editor (1)
+create such connections.  Without it, connecting fails with
+.RB \(lq "no authentication dialog" \(rq.
 .PP
 NetworkManager does not say when a connection came up, so if it was already
 up when wmvpn started, the time connected is counted from then.
@@ -133,6 +140,7 @@ Answers are never logged.
 .BR wmvpn-askpass (1),
 .BR NetworkManager (8),
 .BR nmcli (1),
+.BR nm-connection-editor (1),
 .BR globalprotect (1),
 .BR wmaker (1)
 .SH AUTHOR
