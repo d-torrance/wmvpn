@@ -42,11 +42,17 @@
 #define GRAPH_WIDTH 52
 #define GRAPH_HEIGHT 17
 
-/* The connect and stop buttons, side by side below the display. */
+/* Below the display: the current throughput on the left, and the connect
+   and stop buttons, small squares as in wmppp, on the right. */
 #define BUTTON_Y 48
-#define BUTTON_WIDTH 27
+#define BUTTON_WIDTH 12
 #define BUTTON_HEIGHT 12
-#define CONNECT_X FACE_X
 #define STOP_X (FACE_X + FACE_SIZE - BUTTON_WIDTH)
+#define CONNECT_X (STOP_X - 1 - BUTTON_WIDTH)
+
+#define RATE_X FACE_X
+#define RATE_Y BUTTON_Y
+#define RATE_WIDTH (CONNECT_X - 1 - RATE_X)
+#define RATE_HEIGHT BUTTON_HEIGHT
 
 #endif /* WMVPN_H */

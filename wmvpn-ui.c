@@ -445,6 +445,43 @@ static void format_uptime(char *buffer, size_t size)
 		   (int)MIN(minutes / 60, 99), (int)(minutes % 60));
 }
 
+/* Bytes a second, in at most five characters: 512B, 3.4K, 340K, 1.2M. */
+static void format_rate(char *buffer, size_t size, guint64 rate)
+{
+	static const char units[] = "BKMGT";
+	double value = rate;
+	int unit = 0;
+
+	while (value >= 1024 && units[unit + 1]) {
+		value /= 1024;
+		unit++;
+	}
+
+	if (unit > 0 && value < 9.95)
+		g_snprintf(buffer, size, "%.1f%c", value, units[unit]);
+	else
+		g_snprintf(buffer, size, "%d%c", (int)value, units[unit]);
+}
+
+/* Received and sent in the last second, in its own small display. */
+static void draw_rate(void)
+{
+	int last = GRAPH_WIDTH - 1;
+	char rate[8];
+
+	if (interface())
+		format_rate(rate, sizeof(rate),
+			    rx_history[last] + tx_history[last]);
+	else
+		g_strlcpy(rate, "--", sizeof(rate));
+
+	fill(COLOR_LCD_BG, RATE_X, RATE_Y, RATE_WIDTH, RATE_HEIGHT);
+	bevel(RATE_X, RATE_Y, RATE_WIDTH, RATE_HEIGHT, FALSE);
+	text(small_font, COLOR_RX, rate,
+	     RATE_X + RATE_WIDTH - 3 - text_width(small_font, rate),
+	     RATE_Y + RATE_HEIGHT - 3);
+}
+
 static void draw_button(UiButton button, int x, const Icon *icon)
 {
 	gboolean enabled = wmvpn_ui_button_enabled(button);
@@ -494,7 +531,8 @@ void wmvpn_ui_render(void)
 	text(small_font, state == VPN_CONNECTED ? COLOR_ON : COLOR_OFF, uptime,
 	     uptime_x, DISPLAY_Y + DISPLAY_HEIGHT - 3);
 
-	/* the buttons */
+	/* below it */
+	draw_rate();
 	draw_button(UI_BUTTON_CONNECT, CONNECT_X, &connect_icon);
 	draw_button(UI_BUTTON_STOP, STOP_X, &stop_icon);
 
@@ -528,7 +566,7 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	load_icon(&connect_icon, connect_xpm);
 	load_icon(&stop_icon, stop_xpm);
 
-	/* Keep only the display and the buttons, so the dock tile shows around
+	/* Keep only the displays and the buttons, so the dock tile shows around
 	   and between them. */
 	mask = DAMakeShape();
 	mask_gc = XCreateGC(DADisplay, mask, 0, NULL);
@@ -538,6 +576,8 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	XSetForeground(DADisplay, mask_gc, 1);
 	XFillRectangle(DADisplay, mask, mask_gc, DISPLAY_X, DISPLAY_Y,
 		       DISPLAY_WIDTH, DISPLAY_HEIGHT);
+	XFillRectangle(DADisplay, mask, mask_gc, RATE_X, RATE_Y, RATE_WIDTH,
+		       RATE_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, CONNECT_X, BUTTON_Y,
 		       BUTTON_WIDTH, BUTTON_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, STOP_X, BUTTON_Y,
