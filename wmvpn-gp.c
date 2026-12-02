@@ -95,6 +95,11 @@ static char *gp_path;
 static guint poll_timer, poll_watchdog;
 static GSubprocess *poll_proc;
 
+/* "show --details" is asked once per connection for how long the tunnel has
+   been up, in case it was up before we were started. */
+static GSubprocess *details_proc;
+static gint64 connected_since;
+
 /* A connection attempt lasts from the click until a poll reports Connected
    or Disconnected, which may be some time after the client has exited. */
 static gboolean attempt_active;
@@ -104,7 +109,14 @@ static gboolean attempt_auto_factor;	/* push or phone sent unasked */
 static gboolean factor_failed;
 
 static void start_poll(void);
+static void start_details(void);
 static void session_start(SessionKind kind);
+
+static void notify(void)
+{
+	if (changed)
+		changed();
+}
 
 static void set_state(GpState new_state)
 {
@@ -112,14 +124,28 @@ static void set_state(GpState new_state)
 		return;
 
 	g_debug("state %d -> %d", state, new_state);
+
+	if (new_state == GP_CONNECTED) {
+		connected_since = g_get_monotonic_time();
+		start_details();
+	} else if (state == GP_CONNECTED) {
+		connected_since = 0;
+		if (details_proc)
+			g_subprocess_force_exit(details_proc);
+	}
+
 	state = new_state;
-	if (changed)
-		changed();
+	notify();
 }
 
 GpState wmvpn_gp_state(void)
 {
 	return state;
+}
+
+gint64 wmvpn_gp_connected_since(void)
+{
+	return connected_since;
 }
 
 static void wipe(char **secret)
@@ -184,37 +210,67 @@ static void apply_status(const char *status)
 
 /* The client pads its output to the terminal width, so look for the
    label rather than expecting it at the start. */
-static char *parse_status(const char *output)
+static char *parse_field(const char *output, const char *label)
 {
 	const char *p;
-	char *status, *end;
+	char *value, *end;
 
-	p = output ? strstr(output, "status:") : NULL;
+	p = output ? strstr(output, label) : NULL;
 	if (!p)
 		return NULL;
 
-	status = g_strdup(p + strlen("status:"));
-	end = strchr(status, '\n');
+	value = g_strdup(p + strlen(label));
+	end = strchr(value, '\n');
 	if (end)
 		*end = '\0';
 
-	return g_strstrip(status);
+	return g_strstrip(value);
+}
+
+/* Run "globalprotect show WHAT" and collect its output. */
+static GSubprocess *run_show(const char *what, GAsyncReadyCallback done)
+{
+	GSubprocess *proc;
+	GError *error = NULL;
+
+	proc = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+				G_SUBPROCESS_FLAGS_STDERR_SILENCE |
+				G_SUBPROCESS_FLAGS_STDIN_PIPE, &error,
+				gp_path, "show", what, NULL);
+	if (!proc) {
+		g_message("wmvpn: could not run %s: %s", gp_path,
+			  error->message);
+		g_clear_error(&error);
+		return NULL;
+	}
+
+	g_subprocess_communicate_utf8_async(proc, NULL, NULL, done, NULL);
+
+	return proc;
+}
+
+/* Fetch the output of a run_show() that has finished. */
+static char *show_output(GObject *source, GAsyncResult *result)
+{
+	char *out = NULL;
+	GError *error = NULL;
+
+	if (!g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source),
+						  result, &out, NULL,
+						  &error)) {
+		g_debug("show failed: %s", error->message);
+		g_clear_error(&error);
+	}
+
+	return out;
 }
 
 static void poll_done(GObject *source, GAsyncResult *result,
 		      gpointer user_data)
 {
-	char *out = NULL, *status;
-	GError *error = NULL;
+	char *out = show_output(source, result), *status;
 
 	(void)user_data;
-
-	if (!g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source),
-						  result, &out, NULL,
-						  &error)) {
-		g_debug("show --status failed: %s", error->message);
-		g_clear_error(&error);
-	}
 
 	if (poll_watchdog) {
 		g_source_remove(poll_watchdog);
@@ -225,7 +281,7 @@ static void poll_done(GObject *source, GAsyncResult *result,
 	/* An attempt may have begun while this poll was out; its answer
 	   predates the click and would only confuse things. */
 	if (!session) {
-		status = parse_status(out);
+		status = parse_field(out, "status:");
 		g_debug("status: %s", status ? status : "(none)");
 		apply_status(status);
 		g_free(status);
@@ -248,8 +304,6 @@ static gboolean poll_timed_out(gpointer user_data)
 
 static void start_poll(void)
 {
-	GError *error = NULL;
-
 	if (poll_timer) {
 		g_source_remove(poll_timer);
 		poll_timer = 0;
@@ -260,14 +314,8 @@ static void start_poll(void)
 	if (session || poll_proc)
 		return;
 
-	poll_proc = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-				     G_SUBPROCESS_FLAGS_STDERR_SILENCE |
-				     G_SUBPROCESS_FLAGS_STDIN_PIPE, &error,
-				     gp_path, "show", "--status", NULL);
+	poll_proc = run_show("--status", poll_done);
 	if (!poll_proc) {
-		g_message("wmvpn: could not run %s: %s", gp_path,
-			  error->message);
-		g_clear_error(&error);
 		set_state(GP_UNKNOWN);
 		schedule_poll(config.interval);
 		return;
@@ -275,8 +323,36 @@ static void start_poll(void)
 
 	poll_watchdog = g_timeout_add_seconds(POLL_TIMEOUT_SECONDS,
 					      poll_timed_out, NULL);
-	g_subprocess_communicate_utf8_async(poll_proc, NULL, NULL, poll_done,
-					    NULL);
+}
+
+static void details_done(GObject *source, GAsyncResult *result,
+			 gpointer user_data)
+{
+	char *out = show_output(source, result), *uptime, *end;
+	guint64 seconds;
+
+	(void)user_data;
+
+	g_clear_object(&details_proc);
+
+	uptime = parse_field(out, "Uptime(sec):");
+	if (uptime && state == GP_CONNECTED) {
+		seconds = g_ascii_strtoull(uptime, &end, 10);
+		if (end != uptime && *end == '\0')
+			connected_since = g_get_monotonic_time() -
+				(gint64)seconds * G_USEC_PER_SEC;
+		notify();
+	}
+	g_free(uptime);
+	g_free(out);
+}
+
+/* Called as the state becomes Connected, which only a poll reports, so no
+   client is talking to the agent. */
+static void start_details(void)
+{
+	if (!details_proc)
+		details_proc = run_show("--details", details_done);
 }
 
 /* --- answering prompts -------------------------------------------------- */
@@ -664,6 +740,7 @@ static void session_maybe_end(Session *s)
 
 	session = NULL;
 	session_free(s);
+	notify();			/* what the buttons can do has changed */
 
 	if (kind == SESSION_CONNECT && cancelled) {
 		/* The agent may be part way through logging in; tell it to
@@ -822,25 +899,45 @@ static void session_start(SessionKind kind)
 
 /* --- public ------------------------------------------------------------- */
 
-void wmvpn_gp_activate(void)
+gboolean wmvpn_gp_can_connect(void)
 {
-	if (session) {
-		if (session->kind == SESSION_CONNECT)
-			session_cancel(session);
-		return;
-	}
+	if (session)
+		return FALSE;
 
 	switch (state) {
 	case GP_CONNECTED:
-	case GP_CONNECTING:		/* started elsewhere: stop it */
-		session_start(SESSION_DISCONNECT);
-		break;
+	case GP_CONNECTING:
 	case GP_DISCONNECTING:
-		break;
+		return FALSE;
 	default:
-		session_start(SESSION_CONNECT);
-		break;
+		return TRUE;
 	}
+}
+
+gboolean wmvpn_gp_can_stop(void)
+{
+	if (session)
+		return session->kind == SESSION_CONNECT;
+
+	/* GP_CONNECTING without a session was started elsewhere. */
+	return state == GP_CONNECTED || state == GP_CONNECTING;
+}
+
+void wmvpn_gp_connect(void)
+{
+	if (wmvpn_gp_can_connect())
+		session_start(SESSION_CONNECT);
+}
+
+void wmvpn_gp_stop(void)
+{
+	if (!wmvpn_gp_can_stop())
+		return;
+
+	if (session)
+		session_cancel(session);
+	else
+		session_start(SESSION_DISCONNECT);
 }
 
 void wmvpn_gp_init(const GpConfig *gp_config, GpChangedFunc changed_func)
@@ -865,4 +962,7 @@ void wmvpn_gp_shutdown(void)
 	}
 	if (poll_proc)
 		g_subprocess_force_exit(poll_proc);
+	if (details_proc)
+		g_subprocess_force_exit(details_proc);
 }
+

@@ -22,15 +22,24 @@
 
 #include <glib.h>
 
+typedef enum {
+	UI_BUTTON_NONE,
+	UI_BUTTON_CONNECT,
+	UI_BUTTON_STOP
+} UiButton;
+
 void wmvpn_ui_init(void);
 
 /* Redraw from the current state.  Cheap; call whenever anything changes. */
 void wmvpn_ui_render(void);
 
-/* Draw the button sunken while the pointer holds it down. */
-void wmvpn_ui_set_pressed(gboolean pressed);
+/* The button at x, y, if any. */
+UiButton wmvpn_ui_button_at(int x, int y);
 
-/* Whether clicking the button would do anything right now. */
-gboolean wmvpn_ui_button_enabled(void);
+/* Draw a button sunken while the pointer holds it down. */
+void wmvpn_ui_set_pressed(UiButton button);
+
+/* Whether clicking a button would do anything right now. */
+gboolean wmvpn_ui_button_enabled(UiButton button);
 
 #endif /* WMVPN_UI_H */

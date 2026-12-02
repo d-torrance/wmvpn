@@ -62,8 +62,18 @@ void wmvpn_gp_shutdown(void);
 
 GpState wmvpn_gp_state(void);
 
-/* What the button does: connect, disconnect, or abandon an attempt,
-   depending on the state. */
-void wmvpn_gp_activate(void);
+/* When the tunnel came up, on the g_get_monotonic_time() clock, or 0 when it
+   is not up. */
+gint64 wmvpn_gp_connected_since(void);
+
+/* Whether there is anything for wmvpn_gp_connect() or wmvpn_gp_stop() to do
+   right now. */
+gboolean wmvpn_gp_can_connect(void);
+gboolean wmvpn_gp_can_stop(void);
+
+void wmvpn_gp_connect(void);
+
+/* Disconnect, or abandon an attempt in progress. */
+void wmvpn_gp_stop(void);
 
 #endif /* WMVPN_GP_H */

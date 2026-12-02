@@ -2,9 +2,9 @@
 
 GlobalProtect VPN frontend as a Window Maker dockapp.
 
-wmvpn shows whether Palo Alto Networks' GlobalProtect VPN is connected and
-gives you one button to connect, disconnect, or cancel a connection in
-progress.  It drives the official `globalprotect` command line client on a
+wmvpn shows whether Palo Alto Networks' GlobalProtect VPN is connected, how
+long it has been up and the traffic through it, with buttons to connect and
+to disconnect or cancel a connection in progress.  It drives the official `globalprotect` command line client on a
 pseudo-terminal, and asks for credentials with a WINGs dialog,
 `wmvpn-askpass`.
 
@@ -16,7 +16,7 @@ passcode instead.
 ## Usage
 
     wmvpn [--portal HOST] [--username USER] [--factor push|phone|ask]
-          [--interval SECONDS] [--gp PATH]
+          [--interval SECONDS] [--gp PATH] [--interface NAME]
 
 Options are given on the command line; Window Maker's dock remembers them
 (Settings → "Application path and arguments").  Passwords are never stored.

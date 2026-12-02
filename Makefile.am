@@ -11,6 +11,8 @@ wmvpn_SOURCES = \
 	wmvpn-ui.h \
 	wmvpn-gp.c \
 	wmvpn-gp.h \
+	wmvpn-net.c \
+	wmvpn-net.h \
 	wmvpn-askpass-client.c \
 	wmvpn-askpass-client.h
 

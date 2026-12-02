@@ -24,17 +24,13 @@
 #include "wmvpn.h"
 #include "wmvpn-gp.h"
 #include "wmvpn-loop.h"
+#include "wmvpn-net.h"
 #include "wmvpn-ui.h"
 
 #define DEFAULT_INTERVAL 5
+#define DEFAULT_INTERFACE "gpd0"
 
-static gboolean button_held;
-
-static gboolean in_button(int x, int y)
-{
-	return x >= BUTTON_X && x < BUTTON_X + BUTTON_WIDTH &&
-		y >= BUTTON_Y && y < BUTTON_Y + BUTTON_HEIGHT;
-}
+static UiButton button_held;
 
 /* Behave like any other push button: act on release, and only if the
    pointer is still over it, so a press can be abandoned by sliding off. */
@@ -42,31 +38,40 @@ static void button_press(int button, int state, int x, int y)
 {
 	(void)state;
 
-	if (button != Button1 || !in_button(x, y))
+	if (button != Button1)
 		return;
 
-	button_held = TRUE;
-	wmvpn_ui_set_pressed(TRUE);
+	button_held = wmvpn_ui_button_at(x, y);
+	wmvpn_ui_set_pressed(button_held);
 }
 
 static void motion(int x, int y)
 {
 	if (button_held)
-		wmvpn_ui_set_pressed(in_button(x, y));
+		wmvpn_ui_set_pressed(wmvpn_ui_button_at(x, y) == button_held ?
+				     button_held : UI_BUTTON_NONE);
 }
 
 static void button_release(int button, int state, int x, int y)
 {
+	UiButton held = button_held;
+
 	(void)state;
 
-	if (button != Button1 || !button_held)
+	if (button != Button1 || !held)
 		return;
 
-	button_held = FALSE;
-	wmvpn_ui_set_pressed(FALSE);
+	button_held = UI_BUTTON_NONE;
+	wmvpn_ui_set_pressed(UI_BUTTON_NONE);
 
-	if (in_button(x, y) && wmvpn_ui_button_enabled())
-		wmvpn_gp_activate();
+	if (wmvpn_ui_button_at(x, y) != held ||
+	    !wmvpn_ui_button_enabled(held))
+		return;
+
+	if (held == UI_BUTTON_CONNECT)
+		wmvpn_gp_connect();
+	else
+		wmvpn_gp_stop();
 }
 
 /* libdockapp calls this when our window is destroyed.  Without a non-NULL
@@ -95,7 +100,7 @@ int main(int argc, char *argv[])
 	DACallbacks callbacks = {destroy, button_press, button_release,
 				 motion, NULL, NULL, NULL};
 	char *portal = NULL, *username = NULL, *factor = NULL;
-	char *gp = "globalprotect";
+	char *gp = "globalprotect", *interface = DEFAULT_INTERFACE;
 	int interval = DEFAULT_INTERVAL;
 	DAProgramOption options[] = {
 		{"-p", "--portal", "portal to connect to (default: the one "
@@ -108,6 +113,9 @@ int main(int argc, char *argv[])
 		 "(default: 5)", DONatural, False, {&interval}},
 		{"-g", "--gp", "the GlobalProtect client "
 		 "(default: globalprotect)", DOString, False, {&gp}},
+		{"-n", "--interface", "the tunnel's network interface "
+		 "(default: " DEFAULT_INTERFACE ")", DOString, False,
+		 {&interface}},
 	};
 	GpConfig config;
 
@@ -125,6 +133,7 @@ int main(int argc, char *argv[])
 		     argc, argv);
 	DASetCallbacks(&callbacks);
 
+	wmvpn_net_init(interface);
 	wmvpn_ui_init();
 	wmvpn_gp_init(&config, wmvpn_ui_render);
 	wmvpn_ui_render();

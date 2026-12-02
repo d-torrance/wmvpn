@@ -22,33 +22,129 @@
 
 #include "wmvpn.h"
 #include "wmvpn-gp.h"
+#include "wmvpn-net.h"
 #include "wmvpn-ui.h"
 
 /* The display follows wmnm: sea green on near black.  The padlock and the
    status word take their colour from the state instead. */
 #define COLOR_LCD_BG "#181818"
-#define COLOR_TITLE "light sea green"
+#define COLOR_GRID "#203c3a"
+#define COLOR_LABEL_DIM "#7f7f7f"
 #define COLOR_ON "#00e500"
 #define COLOR_OFF "#7f7f7f"
 #define COLOR_BUSY "#ffb000"
 #define COLOR_BUSY_DIM "#4c3500"
 #define COLOR_ERROR "#ff3030"
+#define COLOR_RX "light sea green"
+#define COLOR_TX "#5fa0ff"
+#define COLOR_LED_OFF "#303030"
 
 /* Window Maker's own bevel colours, as in its title bars and WINGs. */
 #define COLOR_FACE "#aeaaae"
 #define COLOR_LIGHT "#f7f7ff"
 #define COLOR_SHADOW "#515561"
-#define COLOR_DARK "#000000"
 #define COLOR_LABEL "#000000"
 #define COLOR_LABEL_DISABLED "#7f7f7f"
 
 #define BLINK_MS 500
 
+/* Never scale the graph below this many bytes a second, so that a trickle
+   of keepalives does not fill it. */
+#define GRAPH_MIN_PEAK 1024
+
+/* The icons are stencils: what is not None is painted in whatever colour
+   the state calls for. */
+static char *lock_closed_xpm[] = {
+	"7 10 2 1",
+	". c None",
+	"# c #000000",
+	".......",
+	"..###..",
+	".#...#.",
+	".#...#.",
+	"#######",
+	"#######",
+	"###.###",
+	"###.###",
+	"#######",
+	"#######",
+};
+
+static char *lock_open_xpm[] = {
+	"7 10 2 1",
+	". c None",
+	"# c #000000",
+	"..###..",
+	".#...#.",
+	".#...#.",
+	".#.....",
+	"#######",
+	"#######",
+	"###.###",
+	"###.###",
+	"#######",
+	"#######",
+};
+
+static char *tx_xpm[] = {
+	"5 3 2 1",
+	". c None",
+	"# c #000000",
+	"..#..",
+	".###.",
+	"#####",
+};
+
+static char *rx_xpm[] = {
+	"5 3 2 1",
+	". c None",
+	"# c #000000",
+	"#####",
+	".###.",
+	"..#..",
+};
+
+static char *connect_xpm[] = {
+	"4 7 2 1",
+	". c None",
+	"# c #000000",
+	"#...",
+	"##..",
+	"###.",
+	"####",
+	"###.",
+	"##..",
+	"#...",
+};
+
+static char *stop_xpm[] = {
+	"6 6 2 1",
+	". c None",
+	"# c #000000",
+	"######",
+	"######",
+	"######",
+	"######",
+	"######",
+	"######",
+};
+
+typedef struct {
+	Pixmap mask;
+	unsigned short width, height;
+} Icon;
+
 static Pixmap frame;
 static GC gc;
 static XFontStruct *small_font, *status_font;
-static gboolean pressed, blink_on;
+static Icon lock_closed, lock_open, tx_icon, rx_icon, connect_icon,
+	stop_icon;
+static UiButton pressed;
+static gboolean blink_on;
 static guint blink_timer;
+
+/* Bytes a second through the tunnel, oldest first. */
+static guint64 rx_history[GRAPH_WIDTH], tx_history[GRAPH_WIDTH];
 
 static unsigned long color(const char *name)
 {
@@ -67,34 +163,44 @@ static XFontStruct *load_font(const char *name)
 	return font;
 }
 
+static void load_icon(Icon *icon, char **data)
+{
+	Pixmap pixmap;
+
+	if (!DAMakePixmapFromData(data, &pixmap, &icon->mask, &icon->width,
+				  &icon->height) || !icon->mask)
+		DAError("cannot create icon");
+	XFreePixmap(DADisplay, pixmap);
+}
+
 static void fill(const char *name, int x, int y, int width, int height)
 {
 	XSetForeground(DADisplay, gc, color(name));
 	XFillRectangle(DADisplay, frame, gc, x, y, width, height);
 }
 
-/* A two pixel bevel.  Raised: light above and left, shadow and black below
-   and right.  Sunken is the same with the corners swapped. */
+static void draw_icon(const Icon *icon, const char *name, int x, int y)
+{
+	XSetClipMask(DADisplay, gc, icon->mask);
+	XSetClipOrigin(DADisplay, gc, x, y);
+	fill(name, x, y, icon->width, icon->height);
+	XSetClipMask(DADisplay, gc, None);
+}
+
+/* A one pixel bevel: light above and left and shadow below and right when
+   raised, the other way round when sunken. */
 static void bevel(int x, int y, int width, int height, gboolean raised)
 {
 	const char *top = raised ? COLOR_LIGHT : COLOR_SHADOW;
-	const char *top_inner = raised ? COLOR_FACE : COLOR_DARK;
-	const char *bottom = raised ? COLOR_DARK : COLOR_LIGHT;
-	const char *bottom_inner = raised ? COLOR_SHADOW : COLOR_FACE;
+	const char *bottom = raised ? COLOR_SHADOW : COLOR_LIGHT;
 	int r = x + width - 1, b = y + height - 1;
 
 	XSetForeground(DADisplay, gc, color(top));
 	XDrawLine(DADisplay, frame, gc, x, y, r - 1, y);
 	XDrawLine(DADisplay, frame, gc, x, y, x, b - 1);
-	XSetForeground(DADisplay, gc, color(top_inner));
-	XDrawLine(DADisplay, frame, gc, x + 1, y + 1, r - 2, y + 1);
-	XDrawLine(DADisplay, frame, gc, x + 1, y + 1, x + 1, b - 2);
 	XSetForeground(DADisplay, gc, color(bottom));
 	XDrawLine(DADisplay, frame, gc, x, b, r, b);
 	XDrawLine(DADisplay, frame, gc, r, y, r, b);
-	XSetForeground(DADisplay, gc, color(bottom_inner));
-	XDrawLine(DADisplay, frame, gc, x + 1, b - 1, r - 1, b - 1);
-	XDrawLine(DADisplay, frame, gc, r - 1, y + 1, r - 1, b - 1);
 }
 
 static void text(XFontStruct *font, const char *name, const char *str,
@@ -108,28 +214,6 @@ static void text(XFontStruct *font, const char *name, const char *str,
 static int text_width(XFontStruct *font, const char *str)
 {
 	return XTextWidth(font, str, strlen(str));
-}
-
-/* A 14x22 padlock with its top left corner at x, y.  Open, the shackle is
-   raised and its left leg has come out of the body. */
-static void draw_lock(int x, int y, gboolean locked, const char *name)
-{
-	int top = locked ? y + 4 : y;
-
-	XSetForeground(DADisplay, gc, color(name));
-	XSetLineAttributes(DADisplay, gc, 2, LineSolid, CapButt, JoinMiter);
-
-	/* the shackle: a half circle and two legs */
-	XDrawArc(DADisplay, frame, gc, x + 3, top + 1, 8, 9, 0, 180 * 64);
-	XDrawLine(DADisplay, frame, gc, x + 10, top + 5, x + 10, y + 12);
-	XDrawLine(DADisplay, frame, gc, x + 3, top + 5, x + 3,
-		  locked ? y + 12 : top + 7);
-
-	XSetLineAttributes(DADisplay, gc, 0, LineSolid, CapButt, JoinMiter);
-
-	/* the body, with a keyhole */
-	XFillRectangle(DADisplay, frame, gc, x, y + 12, 14, 10);
-	fill(COLOR_LCD_BG, x + 6, y + 15, 2, 4);
 }
 
 static gboolean busy(GpState state)
@@ -189,26 +273,32 @@ static const char *status_color(GpState state)
 	}
 }
 
-static const char *button_label(GpState state)
+gboolean wmvpn_ui_button_enabled(UiButton button)
 {
-	switch (state) {
-	case GP_CONNECTED:
-	case GP_DISCONNECTING:
-		return "Disconnect";
-	case GP_CONNECTING:
-	case GP_AUTH:
-	case GP_PUSH:
-	case GP_PHONE:
-	case GP_PASSCODE:
-		return "Cancel";
+	switch (button) {
+	case UI_BUTTON_CONNECT:
+		return wmvpn_gp_can_connect();
+	case UI_BUTTON_STOP:
+		return wmvpn_gp_can_stop();
 	default:
-		return "Connect";
+		return FALSE;
 	}
 }
 
-gboolean wmvpn_ui_button_enabled(void)
+static gboolean in_button(int button_x, int x, int y)
 {
-	return wmvpn_gp_state() != GP_DISCONNECTING;
+	return x >= button_x && x < button_x + BUTTON_WIDTH &&
+		y >= BUTTON_Y && y < BUTTON_Y + BUTTON_HEIGHT;
+}
+
+UiButton wmvpn_ui_button_at(int x, int y)
+{
+	if (in_button(CONNECT_X, x, y))
+		return UI_BUTTON_CONNECT;
+	if (in_button(STOP_X, x, y))
+		return UI_BUTTON_STOP;
+
+	return UI_BUTTON_NONE;
 }
 
 static gboolean blink(gpointer user_data)
@@ -233,46 +323,143 @@ static void update_blink(GpState state)
 	}
 }
 
+/* Take a sample of the traffic every second and scroll it into the
+   graph. */
+static gboolean sample(gpointer user_data)
+{
+	(void)user_data;
+
+	memmove(rx_history, rx_history + 1,
+		(GRAPH_WIDTH - 1) * sizeof(*rx_history));
+	memmove(tx_history, tx_history + 1,
+		(GRAPH_WIDTH - 1) * sizeof(*tx_history));
+	wmvpn_net_sample(&rx_history[GRAPH_WIDTH - 1],
+			 &tx_history[GRAPH_WIDTH - 1]);
+	wmvpn_ui_render();
+
+	return G_SOURCE_CONTINUE;
+}
+
+static int bar_height(guint64 value, guint64 peak)
+{
+	if (!value)
+		return 0;
+
+	return MAX(1, value * GRAPH_HEIGHT / peak);
+}
+
+static void bar(const char *name, int x, int height)
+{
+	if (height)
+		fill(name, x, GRAPH_Y + GRAPH_HEIGHT - height, 1, height);
+}
+
+/* Received and sent, each scaled to the busiest second shown, the shorter
+   drawn over the taller so both can be seen. */
+static void draw_graph(void)
+{
+	guint64 peak = GRAPH_MIN_PEAK;
+	int i, rx, tx, x;
+
+	XSetForeground(DADisplay, gc, color(COLOR_GRID));
+	for (x = GRAPH_X; x < GRAPH_X + GRAPH_WIDTH; x += 2) {
+		XDrawPoint(DADisplay, frame, gc, x, GRAPH_Y);
+		XDrawPoint(DADisplay, frame, gc, x,
+			   GRAPH_Y + GRAPH_HEIGHT / 2);
+	}
+
+	for (i = 0; i < GRAPH_WIDTH; i++)
+		peak = MAX(peak, MAX(rx_history[i], tx_history[i]));
+
+	for (i = 0; i < GRAPH_WIDTH; i++) {
+		rx = bar_height(rx_history[i], peak);
+		tx = bar_height(tx_history[i], peak);
+		x = GRAPH_X + i;
+		if (rx >= tx) {
+			bar(COLOR_RX, x, rx);
+			bar(COLOR_TX, x, tx);
+		} else {
+			bar(COLOR_TX, x, tx);
+			bar(COLOR_RX, x, rx);
+		}
+	}
+}
+
+/* How long the tunnel has been up, as HH:MM. */
+static void format_uptime(char *buffer, size_t size)
+{
+	gint64 since = wmvpn_gp_connected_since(), minutes;
+
+	if (!since) {
+		g_strlcpy(buffer, "--:--", size);
+		return;
+	}
+
+	minutes = (g_get_monotonic_time() - since) / (60 * G_USEC_PER_SEC);
+	g_snprintf(buffer, size, "%02d:%02d",
+		   (int)MIN(minutes / 60, 99), (int)(minutes % 60));
+}
+
+static void draw_button(UiButton button, int x, const Icon *icon)
+{
+	gboolean enabled = wmvpn_ui_button_enabled(button);
+	int sunken = pressed == button && enabled;
+
+	fill(COLOR_FACE, x, BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT);
+	bevel(x, BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT, !sunken);
+	draw_icon(icon, enabled ? COLOR_LABEL : COLOR_LABEL_DISABLED,
+		  x + (BUTTON_WIDTH - icon->width) / 2 + sunken,
+		  BUTTON_Y + (BUTTON_HEIGHT - icon->height) / 2 + sunken);
+}
+
 void wmvpn_ui_render(void)
 {
 	GpState state = wmvpn_gp_state();
 	const char *word = status_word(state);
-	const char *label = button_label(state);
 	const char *lock_color = status_color(state);
-	int sunken = pressed && wmvpn_ui_button_enabled();
+	int last = GRAPH_WIDTH - 1;
+	char uptime[8];
 
 	update_blink(state);
 	if (busy(state) && !blink_on)
 		lock_color = COLOR_BUSY_DIM;
 
 	/* the display */
-	fill(COLOR_LCD_BG, LCD_X, LCD_Y, LCD_WIDTH, LCD_HEIGHT);
-	bevel(LCD_X, LCD_Y, LCD_WIDTH, LCD_HEIGHT, FALSE);
-	text(small_font, COLOR_TITLE, "VPN", LCD_X + 4,
-	     LCD_Y + 3 + small_font->ascent);
-	draw_lock(LCD_X + 6, LCD_Y + 12, state == GP_CONNECTED, lock_color);
-	text(status_font, status_color(state), word,
-	     LCD_X + 23 + (LCD_WIDTH - 27 - text_width(status_font, word)) / 2,
-	     LCD_Y + 26 + status_font->ascent / 2);
+	fill(COLOR_LCD_BG, DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+	bevel(DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT, FALSE);
 
-	/* the button */
-	fill(COLOR_FACE, BUTTON_X, BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT);
-	bevel(BUTTON_X, BUTTON_Y, BUTTON_WIDTH, BUTTON_HEIGHT, !sunken);
-	text(small_font, wmvpn_ui_button_enabled() ? COLOR_LABEL
-	     : COLOR_LABEL_DISABLED, label,
-	     BUTTON_X + (BUTTON_WIDTH - text_width(small_font, label)) / 2
-	     + sunken,
-	     BUTTON_Y + (BUTTON_HEIGHT + small_font->ascent) / 2 + sunken);
+	draw_icon(state == GP_CONNECTED ? &lock_closed : &lock_open,
+		  lock_color, DISPLAY_X + 3, DISPLAY_Y + 2);
+	text(status_font, status_color(state), word,
+	     DISPLAY_X + 12 + (34 - text_width(status_font, word)) / 2,
+	     DISPLAY_Y + 3 + status_font->ascent);
+	draw_icon(&tx_icon, tx_history[last] ? COLOR_TX : COLOR_LED_OFF,
+		  DISPLAY_X + 48, DISPLAY_Y + 3);
+	draw_icon(&rx_icon, rx_history[last] ? COLOR_RX : COLOR_LED_OFF,
+		  DISPLAY_X + 48, DISPLAY_Y + 8);
+
+	draw_graph();
+
+	format_uptime(uptime, sizeof(uptime));
+	text(small_font, COLOR_LABEL_DIM, wmvpn_net_interface(),
+	     DISPLAY_X + 3, DISPLAY_Y + DISPLAY_HEIGHT - 3);
+	text(small_font, state == GP_CONNECTED ? COLOR_ON : COLOR_OFF, uptime,
+	     DISPLAY_X + DISPLAY_WIDTH - 3 - text_width(small_font, uptime),
+	     DISPLAY_Y + DISPLAY_HEIGHT - 3);
+
+	/* the buttons */
+	draw_button(UI_BUTTON_CONNECT, CONNECT_X, &connect_icon);
+	draw_button(UI_BUTTON_STOP, STOP_X, &stop_icon);
 
 	DASetPixmap(frame);
 }
 
-void wmvpn_ui_set_pressed(gboolean is_pressed)
+void wmvpn_ui_set_pressed(UiButton button)
 {
-	if (is_pressed == pressed)
+	if (button == pressed)
 		return;
 
-	pressed = is_pressed;
+	pressed = button;
 	wmvpn_ui_render();
 }
 
@@ -284,7 +471,14 @@ void wmvpn_ui_init(void)
 	frame = DAMakePixmap();
 	gc = XCreateGC(DADisplay, frame, 0, NULL);
 	small_font = load_font("5x8");
-	status_font = load_font("6x13bold");
+	status_font = load_font("6x10");
+
+	load_icon(&lock_closed, lock_closed_xpm);
+	load_icon(&lock_open, lock_open_xpm);
+	load_icon(&tx_icon, tx_xpm);
+	load_icon(&rx_icon, rx_xpm);
+	load_icon(&connect_icon, connect_xpm);
+	load_icon(&stop_icon, stop_xpm);
 
 	/* Clear the corners outside the face so the dock tile shows. */
 	mask = DAMakeShape();
@@ -300,4 +494,6 @@ void wmvpn_ui_init(void)
 	XFreePixmap(DADisplay, mask);
 
 	fill(COLOR_FACE, 0, 0, DOCKAPP_WIDTH, DOCKAPP_HEIGHT);
+
+	g_timeout_add_seconds(1, sample, NULL);
 }

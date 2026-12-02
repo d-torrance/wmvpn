@@ -28,16 +28,23 @@
 #define FACE_Y 4
 #define FACE_SIZE 56
 
-/* The sunken display: a title, the padlock and the status word. */
-#define LCD_X FACE_X
-#define LCD_Y FACE_Y
-#define LCD_WIDTH FACE_SIZE
-#define LCD_HEIGHT 38
+/* The sunken display: the padlock, the status word and the activity lights
+   above the traffic graph, and the interface and connection time below. */
+#define DISPLAY_X FACE_X
+#define DISPLAY_Y FACE_Y
+#define DISPLAY_WIDTH FACE_SIZE
+#define DISPLAY_HEIGHT 42
 
-/* The one button, below the display. */
-#define BUTTON_X FACE_X
-#define BUTTON_Y 45
-#define BUTTON_WIDTH FACE_SIZE
-#define BUTTON_HEIGHT 15
+#define GRAPH_X 6
+#define GRAPH_Y 18
+#define GRAPH_WIDTH 52
+#define GRAPH_HEIGHT 17
+
+/* The connect and stop buttons, side by side below the display. */
+#define BUTTON_Y 48
+#define BUTTON_WIDTH 27
+#define BUTTON_HEIGHT 12
+#define CONNECT_X FACE_X
+#define STOP_X (FACE_X + FACE_SIZE - BUTTON_WIDTH)
 
 #endif /* WMVPN_H */
