@@ -29,18 +29,24 @@
 #define FACE_Y 4
 #define FACE_SIZE 56
 
-/* The sunken display: the connection's name or the status word and the
-   activity lights above the traffic graph, and the interface and connection
-   time below. */
+/* A short sunken panel along the top, for the connection's name or the
+   status word and the activity lights. */
+#define TOP_X FACE_X
+#define TOP_Y FACE_Y
+#define TOP_WIDTH FACE_SIZE
+#define TOP_HEIGHT 13
+
+/* The sunken display below it: the traffic graph, and the interface and
+   connection time under that. */
 #define DISPLAY_X FACE_X
-#define DISPLAY_Y FACE_Y
+#define DISPLAY_Y (TOP_Y + TOP_HEIGHT + 1)
 #define DISPLAY_WIDTH FACE_SIZE
-#define DISPLAY_HEIGHT 42
+#define DISPLAY_HEIGHT 28
 
 #define GRAPH_X 6
-#define GRAPH_Y 18
+#define GRAPH_Y (DISPLAY_Y + 2)
 #define GRAPH_WIDTH 52
-#define GRAPH_HEIGHT 17
+#define GRAPH_HEIGHT 15
 
 /* Below the display: the current throughput on the left, and the connect
    and stop buttons, small squares as in wmppp, on the right. */

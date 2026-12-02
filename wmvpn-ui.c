@@ -56,10 +56,10 @@
 #define SCROLL_GAP 18
 
 /* The top row, left of the activity lights. */
-#define NAME_X (DISPLAY_X + 3)
-#define NAME_Y (DISPLAY_Y + 1)
+#define NAME_X (TOP_X + 3)
+#define NAME_Y (TOP_Y + 1)
 #define NAME_WIDTH 43
-#define NAME_HEIGHT 12
+#define NAME_HEIGHT (TOP_HEIGHT - 2)
 
 /* Never scale the graph below this many bytes a second, so that a trickle
    of keepalives does not fill it. */
@@ -339,7 +339,7 @@ static gboolean scroll(gpointer user_data)
 static void draw_top_row(const char *name, const char *color)
 {
 	XRectangle row = {NAME_X, NAME_Y, NAME_WIDTH, NAME_HEIGHT};
-	int baseline = DISPLAY_Y + 3 + name_font->ascent;
+	int baseline = TOP_Y + 2 + name_font->ascent;
 	int width = text_width(name_font, name);
 
 	if (g_strcmp0(name, scroll_text) != 0) {
@@ -506,17 +506,20 @@ void wmvpn_ui_render(void)
 	if (busy(state) && !blink_on)
 		top_color = COLOR_BUSY_DIM;
 
+	/* the top row: which VPN while it is up, and otherwise what it is
+	   doing */
+	fill(COLOR_LCD_BG, TOP_X, TOP_Y, TOP_WIDTH, TOP_HEIGHT);
+	bevel(TOP_X, TOP_Y, TOP_WIDTH, TOP_HEIGHT, FALSE);
+	draw_top_row(state == VPN_CONNECTED && name ? name : status_word(state),
+		     top_color);
+	draw_icon(&tx_icon, tx_history[last] ? COLOR_TX : COLOR_LED_OFF,
+		  TOP_X + 48, TOP_Y + 2);
+	draw_icon(&rx_icon, rx_history[last] ? COLOR_RX : COLOR_LED_OFF,
+		  TOP_X + 48, TOP_Y + 8);
+
 	/* the display */
 	fill(COLOR_LCD_BG, DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 	bevel(DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT, FALSE);
-
-	/* which VPN while it is up, and otherwise what it is doing */
-	draw_top_row(state == VPN_CONNECTED && name ? name : status_word(state),
-		  top_color);
-	draw_icon(&tx_icon, tx_history[last] ? COLOR_TX : COLOR_LED_OFF,
-		  DISPLAY_X + 48, DISPLAY_Y + 3);
-	draw_icon(&rx_icon, rx_history[last] ? COLOR_RX : COLOR_LED_OFF,
-		  DISPLAY_X + 48, DISPLAY_Y + 8);
 
 	draw_graph();
 
@@ -574,6 +577,8 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	XFillRectangle(DADisplay, mask, mask_gc, 0, 0, DOCKAPP_WIDTH,
 		       DOCKAPP_HEIGHT);
 	XSetForeground(DADisplay, mask_gc, 1);
+	XFillRectangle(DADisplay, mask, mask_gc, TOP_X, TOP_Y, TOP_WIDTH,
+		       TOP_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, DISPLAY_X, DISPLAY_Y,
 		       DISPLAY_WIDTH, DISPLAY_HEIGHT);
 	XFillRectangle(DADisplay, mask, mask_gc, RATE_X, RATE_Y, RATE_WIDTH,
