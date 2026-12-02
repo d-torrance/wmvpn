@@ -30,7 +30,7 @@
 #define FACE_SIZE 56
 
 /* A short sunken panel along the top, for the connection's name or the
-   status word and the activity lights. */
+   status word. */
 #define TOP_X FACE_X
 #define TOP_Y FACE_Y
 #define TOP_WIDTH FACE_SIZE
