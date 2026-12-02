@@ -18,10 +18,11 @@
  */
 
 #include <libdockapp/dockapp.h>
+#include <limits.h>
 #include <string.h>
 
 #include "wmvpn.h"
-#include "wmvpn-gp.h"
+#include "wmvpn-backend.h"
 #include "wmvpn-net.h"
 #include "wmvpn-ui.h"
 
@@ -134,6 +135,8 @@ typedef struct {
 	unsigned short width, height;
 } Icon;
 
+static const VpnBackend *backend;
+static const char *fixed_interface;	/* --interface, or NULL */
 static Pixmap frame;
 static GC gc;
 static XFontStruct *small_font, *status_font;
@@ -203,12 +206,24 @@ static void bevel(int x, int y, int width, int height, gboolean raised)
 	XDrawLine(DADisplay, frame, gc, r, y, r, b);
 }
 
+/* As much of str as fits in width. */
+static void text_clipped(XFontStruct *font, const char *name, const char *str,
+			 int x, int baseline, int width)
+{
+	int length = strlen(str);
+
+	while (length > 0 && XTextWidth(font, str, length) > width)
+		length--;
+
+	XSetFont(DADisplay, gc, font->fid);
+	XSetForeground(DADisplay, gc, color(name));
+	XDrawString(DADisplay, frame, gc, x, baseline, str, length);
+}
+
 static void text(XFontStruct *font, const char *name, const char *str,
 		 int x, int baseline)
 {
-	XSetFont(DADisplay, gc, font->fid);
-	XSetForeground(DADisplay, gc, color(name));
-	XDrawString(DADisplay, frame, gc, x, baseline, str, strlen(str));
+	text_clipped(font, name, str, x, baseline, INT_MAX);
 }
 
 static int text_width(XFontStruct *font, const char *str)
@@ -216,57 +231,57 @@ static int text_width(XFontStruct *font, const char *str)
 	return XTextWidth(font, str, strlen(str));
 }
 
-static gboolean busy(GpState state)
+static gboolean busy(VpnState state)
 {
 	switch (state) {
-	case GP_CONNECTING:
-	case GP_AUTH:
-	case GP_PUSH:
-	case GP_PHONE:
-	case GP_PASSCODE:
-	case GP_DISCONNECTING:
+	case VPN_CONNECTING:
+	case VPN_AUTH:
+	case VPN_PUSH:
+	case VPN_PHONE:
+	case VPN_PASSCODE:
+	case VPN_DISCONNECTING:
 		return TRUE;
 	default:
 		return FALSE;
 	}
 }
 
-static const char *status_word(GpState state)
+static const char *status_word(VpnState state)
 {
 	switch (state) {
-	case GP_DISCONNECTED:
+	case VPN_DISCONNECTED:
 		return "OFF";
-	case GP_CONNECTING:
+	case VPN_CONNECTING:
 		return "CONN";
-	case GP_AUTH:
+	case VPN_AUTH:
 		return "AUTH";
-	case GP_PUSH:
+	case VPN_PUSH:
 		return "PUSH";
-	case GP_PHONE:
+	case VPN_PHONE:
 		return "PHONE";
-	case GP_PASSCODE:
+	case VPN_PASSCODE:
 		return "CODE";
-	case GP_CONNECTED:
+	case VPN_CONNECTED:
 		return "ON";
-	case GP_DISCONNECTING:
+	case VPN_DISCONNECTING:
 		return "DISC";
-	case GP_ERROR:
+	case VPN_ERROR:
 		return "ERR";
-	case GP_UNKNOWN:
+	case VPN_UNKNOWN:
 	default:
 		return "----";
 	}
 }
 
-static const char *status_color(GpState state)
+static const char *status_color(VpnState state)
 {
 	if (busy(state))
 		return COLOR_BUSY;
 
 	switch (state) {
-	case GP_CONNECTED:
+	case VPN_CONNECTED:
 		return COLOR_ON;
-	case GP_ERROR:
+	case VPN_ERROR:
 		return COLOR_ERROR;
 	default:
 		return COLOR_OFF;
@@ -277,9 +292,9 @@ gboolean wmvpn_ui_button_enabled(UiButton button)
 {
 	switch (button) {
 	case UI_BUTTON_CONNECT:
-		return wmvpn_gp_can_connect();
+		return backend->can_connect();
 	case UI_BUTTON_STOP:
-		return wmvpn_gp_can_stop();
+		return backend->can_stop();
 	default:
 		return FALSE;
 	}
@@ -312,7 +327,7 @@ static gboolean blink(gpointer user_data)
 }
 
 /* Blink the padlock only while something is happening. */
-static void update_blink(GpState state)
+static void update_blink(VpnState state)
 {
 	if (busy(state) && !blink_timer) {
 		blink_on = TRUE;
@@ -321,6 +336,11 @@ static void update_blink(GpState state)
 		g_source_remove(blink_timer);
 		blink_timer = 0;
 	}
+}
+
+static const char *interface(void)
+{
+	return fixed_interface ? fixed_interface : backend->interface();
 }
 
 /* Take a sample of the traffic every second and scroll it into the
@@ -333,7 +353,7 @@ static gboolean sample(gpointer user_data)
 		(GRAPH_WIDTH - 1) * sizeof(*rx_history));
 	memmove(tx_history, tx_history + 1,
 		(GRAPH_WIDTH - 1) * sizeof(*tx_history));
-	wmvpn_net_sample(&rx_history[GRAPH_WIDTH - 1],
+	wmvpn_net_sample(interface(), &rx_history[GRAPH_WIDTH - 1],
 			 &tx_history[GRAPH_WIDTH - 1]);
 	wmvpn_ui_render();
 
@@ -388,7 +408,7 @@ static void draw_graph(void)
 /* How long the tunnel has been up, as HH:MM. */
 static void format_uptime(char *buffer, size_t size)
 {
-	gint64 since = wmvpn_gp_connected_since(), minutes;
+	gint64 since = backend->connected_since(), minutes;
 
 	if (!since) {
 		g_strlcpy(buffer, "--:--", size);
@@ -414,10 +434,10 @@ static void draw_button(UiButton button, int x, const Icon *icon)
 
 void wmvpn_ui_render(void)
 {
-	GpState state = wmvpn_gp_state();
+	VpnState state = backend->state();
 	const char *word = status_word(state);
 	const char *lock_color = status_color(state);
-	int last = GRAPH_WIDTH - 1;
+	int last = GRAPH_WIDTH - 1, uptime_x;
 	char uptime[8];
 
 	update_blink(state);
@@ -428,7 +448,7 @@ void wmvpn_ui_render(void)
 	fill(COLOR_LCD_BG, DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT);
 	bevel(DISPLAY_X, DISPLAY_Y, DISPLAY_WIDTH, DISPLAY_HEIGHT, FALSE);
 
-	draw_icon(state == GP_CONNECTED ? &lock_closed : &lock_open,
+	draw_icon(state == VPN_CONNECTED ? &lock_closed : &lock_open,
 		  lock_color, DISPLAY_X + 3, DISPLAY_Y + 2);
 	text(status_font, status_color(state), word,
 	     DISPLAY_X + 12 + (34 - text_width(status_font, word)) / 2,
@@ -440,12 +460,16 @@ void wmvpn_ui_render(void)
 
 	draw_graph();
 
+	/* the interface, cut short if need be to leave room for the time */
 	format_uptime(uptime, sizeof(uptime));
-	text(small_font, COLOR_LABEL_DIM, wmvpn_net_interface(),
-	     DISPLAY_X + 3, DISPLAY_Y + DISPLAY_HEIGHT - 3);
-	text(small_font, state == GP_CONNECTED ? COLOR_ON : COLOR_OFF, uptime,
-	     DISPLAY_X + DISPLAY_WIDTH - 3 - text_width(small_font, uptime),
-	     DISPLAY_Y + DISPLAY_HEIGHT - 3);
+	uptime_x = DISPLAY_X + DISPLAY_WIDTH - 3 -
+		text_width(small_font, uptime);
+	if (interface())
+		text_clipped(small_font, COLOR_LABEL_DIM, interface(),
+			     DISPLAY_X + 3, DISPLAY_Y + DISPLAY_HEIGHT - 3,
+			     uptime_x - 2 - (DISPLAY_X + 3));
+	text(small_font, state == VPN_CONNECTED ? COLOR_ON : COLOR_OFF, uptime,
+	     uptime_x, DISPLAY_Y + DISPLAY_HEIGHT - 3);
 
 	/* the buttons */
 	draw_button(UI_BUTTON_CONNECT, CONNECT_X, &connect_icon);
@@ -463,10 +487,13 @@ void wmvpn_ui_set_pressed(UiButton button)
 	wmvpn_ui_render();
 }
 
-void wmvpn_ui_init(void)
+void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 {
 	Pixmap mask;
 	GC mask_gc;
+
+	backend = vpn;
+	fixed_interface = vpn_interface;
 
 	frame = DAMakePixmap();
 	gc = XCreateGC(DADisplay, frame, 0, NULL);

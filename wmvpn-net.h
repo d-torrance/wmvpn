@@ -22,13 +22,8 @@
 
 #include <glib.h>
 
-/* Watch the tunnel interface, e.g. "gpd0". */
-void wmvpn_net_init(const char *interface);
-
-const char *wmvpn_net_interface(void);
-
-/* Bytes received and sent since the last call.  Both are 0 while the
-   interface does not exist. */
-void wmvpn_net_sample(guint64 *rx, guint64 *tx);
+/* Bytes received and sent through interface since the last call.  Both are
+   0 while it does not exist, or when interface is NULL or has changed. */
+void wmvpn_net_sample(const char *interface, guint64 *rx, guint64 *tx);
 
 #endif /* WMVPN_NET_H */

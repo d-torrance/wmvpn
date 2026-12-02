@@ -5,6 +5,7 @@ AC_PROG_CC
 PKG_CHECK_MODULES([x11], [x11 xext xpm])
 PKG_CHECK_MODULES([dockapp], [dockapp])
 PKG_CHECK_MODULES([glib], [glib-2.0 gio-2.0])
+PKG_CHECK_MODULES([libnm], [libnm])
 
 dnl The credentials dialog is the whole point of the helper, so unlike wmnm,
 dnl WINGs is required rather than optional.

@@ -87,8 +87,8 @@ typedef struct {
 } Session;
 
 static GpConfig config;
-static GpChangedFunc changed;
-static GpState state = GP_UNKNOWN;
+static VpnChangedFunc changed;
+static VpnState state = VPN_UNKNOWN;
 static Session *session;
 static char *gp_path;
 
@@ -118,17 +118,17 @@ static void notify(void)
 		changed();
 }
 
-static void set_state(GpState new_state)
+static void set_state(VpnState new_state)
 {
 	if (new_state == state)
 		return;
 
 	g_debug("state %d -> %d", state, new_state);
 
-	if (new_state == GP_CONNECTED) {
+	if (new_state == VPN_CONNECTED) {
 		connected_since = g_get_monotonic_time();
 		start_details();
-	} else if (state == GP_CONNECTED) {
+	} else if (state == VPN_CONNECTED) {
 		connected_since = 0;
 		if (details_proc)
 			g_subprocess_force_exit(details_proc);
@@ -138,12 +138,12 @@ static void set_state(GpState new_state)
 	notify();
 }
 
-GpState wmvpn_gp_state(void)
+static VpnState gp_state(void)
 {
 	return state;
 }
 
-gint64 wmvpn_gp_connected_since(void)
+static gint64 gp_connected_since(void)
 {
 	return connected_since;
 }
@@ -179,32 +179,32 @@ static void schedule_poll(guint seconds)
 
 static gboolean transitional(void)
 {
-	return attempt_active || state == GP_CONNECTING ||
-		state == GP_DISCONNECTING;
+	return attempt_active || state == VPN_CONNECTING ||
+		state == VPN_DISCONNECTING;
 }
 
 static void apply_status(const char *status)
 {
 	if (!status) {
-		if (state != GP_ERROR)
-			set_state(GP_UNKNOWN);
+		if (state != VPN_ERROR)
+			set_state(VPN_UNKNOWN);
 	} else if (g_ascii_strcasecmp(status, "Connected") == 0) {
 		attempt_active = FALSE;
 		factor_failed = FALSE;
-		set_state(GP_CONNECTED);
+		set_state(VPN_CONNECTED);
 	} else if (g_ascii_strcasecmp(status, "Disconnected") == 0) {
 		if (attempt_active) {
 			attempt_active = FALSE;
 			if (attempt_auto_factor)
 				factor_failed = TRUE;
-			set_state(GP_ERROR);
-		} else if (state != GP_ERROR) {
-			set_state(GP_DISCONNECTED);
+			set_state(VPN_ERROR);
+		} else if (state != VPN_ERROR) {
+			set_state(VPN_DISCONNECTED);
 		}
 	} else {
 		/* "Connecting...", "Retrieving configuration..." and the
 		   like: one of ours settling, or one started elsewhere. */
-		set_state(GP_CONNECTING);
+		set_state(VPN_CONNECTING);
 	}
 }
 
@@ -316,7 +316,7 @@ static void start_poll(void)
 
 	poll_proc = run_show("--status", poll_done);
 	if (!poll_proc) {
-		set_state(GP_UNKNOWN);
+		set_state(VPN_UNKNOWN);
 		schedule_poll(config.interval);
 		return;
 	}
@@ -336,7 +336,7 @@ static void details_done(GObject *source, GAsyncResult *result,
 	g_clear_object(&details_proc);
 
 	uptime = parse_field(out, "Uptime(sec):");
-	if (uptime && state == GP_CONNECTED) {
+	if (uptime && state == VPN_CONNECTED) {
 		seconds = g_ascii_strtoull(uptime, &end, 10);
 		if (end != uptime && *end == '\0')
 			connected_since = g_get_monotonic_time() -
@@ -386,13 +386,13 @@ static void send_factor(Session *s, const char *factor, gboolean asked)
 
 	if (g_ascii_strcasecmp(factor, "push") == 0) {
 		attempt_auto_factor = !asked;
-		set_state(GP_PUSH);
+		set_state(VPN_PUSH);
 	} else if (g_ascii_strcasecmp(factor, "phone") == 0) {
 		attempt_auto_factor = !asked;
-		set_state(GP_PHONE);
+		set_state(VPN_PHONE);
 	} else {
 		attempt_auto_factor = FALSE;
-		set_state(GP_PASSCODE);
+		set_state(VPN_PASSCODE);
 	}
 }
 
@@ -452,7 +452,7 @@ static void on_dialog(char **lines, gpointer user_data)
 		wipe(&s->factor);
 		s->factor = g_strdup(lines[2]);
 
-		set_state(GP_CONNECTING);
+		set_state(VPN_CONNECTING);
 		if (s->waiting == PROMPT_USERNAME) {
 			send_answer(s, s->username);
 		} else {
@@ -466,8 +466,8 @@ static void on_dialog(char **lines, gpointer user_data)
 	case PROMPT_OTHER:
 	default:
 		send_answer(s, lines[0] ? lines[0] : "");
-		set_state(s->kind == SESSION_CONNECT ? GP_CONNECTING
-			  : GP_DISCONNECTING);
+		set_state(s->kind == SESSION_CONNECT ? VPN_CONNECTING
+			  : VPN_DISCONNECTING);
 		break;
 	}
 }
@@ -482,7 +482,7 @@ static void open_dialog(Session *s, PromptKind kind, const char *const *args)
 		return;
 	}
 
-	set_state(GP_AUTH);
+	set_state(VPN_AUTH);
 }
 
 /* Asked at the username prompt, the dialog collects everything at once.
@@ -575,7 +575,7 @@ static void answer_prompt(Session *s, const char *prompt)
 		if (s->password && s->password_prompts == 1) {
 			send_answer(s, s->password);
 			wipe(&s->password);
-			set_state(GP_CONNECTING);
+			set_state(VPN_CONNECTING);
 		} else {
 			ask_credentials(s, PROMPT_PASSWORD,
 					s->password_prompts > 1
@@ -663,11 +663,11 @@ static void handle_line(Session *s, const char *line)
 		/* Once the second factor has been accepted the client
 		   reports its progress; reflect that on the dock. */
 		lower = g_ascii_strdown(text, -1);
-		if ((state == GP_PUSH || state == GP_PHONE ||
-		     state == GP_PASSCODE) &&
+		if ((state == VPN_PUSH || state == VPN_PHONE ||
+		     state == VPN_PASSCODE) &&
 		    (strstr(lower, "connecting") || strstr(lower, "retriev") ||
 		     strstr(lower, "discover")))
-			set_state(GP_CONNECTING);
+			set_state(VPN_CONNECTING);
 		g_free(lower);
 
 		consider_prompt(s, text);
@@ -867,7 +867,7 @@ static void session_start(SessionKind kind)
 	if (pid < 0) {
 		g_message("wmvpn: could not start %s: %s", gp_path,
 			  g_strerror(errno));
-		set_state(GP_ERROR);
+		set_state(VPN_ERROR);
 		return;
 	}
 
@@ -891,47 +891,47 @@ static void session_start(SessionKind kind)
 	if (kind == SESSION_CONNECT) {
 		attempt_active = TRUE;
 		attempt_auto_factor = FALSE;
-		set_state(GP_CONNECTING);
+		set_state(VPN_CONNECTING);
 	} else {
-		set_state(GP_DISCONNECTING);
+		set_state(VPN_DISCONNECTING);
 	}
 }
 
 /* --- public ------------------------------------------------------------- */
 
-gboolean wmvpn_gp_can_connect(void)
+static gboolean gp_can_connect(void)
 {
 	if (session)
 		return FALSE;
 
 	switch (state) {
-	case GP_CONNECTED:
-	case GP_CONNECTING:
-	case GP_DISCONNECTING:
+	case VPN_CONNECTED:
+	case VPN_CONNECTING:
+	case VPN_DISCONNECTING:
 		return FALSE;
 	default:
 		return TRUE;
 	}
 }
 
-gboolean wmvpn_gp_can_stop(void)
+static gboolean gp_can_stop(void)
 {
 	if (session)
 		return session->kind == SESSION_CONNECT;
 
-	/* GP_CONNECTING without a session was started elsewhere. */
-	return state == GP_CONNECTED || state == GP_CONNECTING;
+	/* VPN_CONNECTING without a session was started elsewhere. */
+	return state == VPN_CONNECTED || state == VPN_CONNECTING;
 }
 
-void wmvpn_gp_connect(void)
+static void gp_connect(void)
 {
-	if (wmvpn_gp_can_connect())
+	if (gp_can_connect())
 		session_start(SESSION_CONNECT);
 }
 
-void wmvpn_gp_stop(void)
+static void gp_stop(void)
 {
-	if (!wmvpn_gp_can_stop())
+	if (!gp_can_stop())
 		return;
 
 	if (session)
@@ -940,19 +940,7 @@ void wmvpn_gp_stop(void)
 		session_start(SESSION_DISCONNECT);
 }
 
-void wmvpn_gp_init(const GpConfig *gp_config, GpChangedFunc changed_func)
-{
-	config = *gp_config;
-	changed = changed_func;
-
-	gp_path = g_find_program_in_path(config.gp);
-	if (!gp_path)
-		gp_path = g_strdup(config.gp);
-
-	start_poll();
-}
-
-void wmvpn_gp_shutdown(void)
+static void gp_shutdown(void)
 {
 	if (session) {
 		session_cancel(session);
@@ -966,3 +954,27 @@ void wmvpn_gp_shutdown(void)
 		g_subprocess_force_exit(details_proc);
 }
 
+static const char *gp_interface(void)
+{
+	return GP_INTERFACE;
+}
+
+static const VpnBackend backend = {
+	gp_state, gp_connected_since, gp_interface, gp_can_connect,
+	gp_can_stop, gp_connect, gp_stop, gp_shutdown
+};
+
+const VpnBackend *wmvpn_gp_backend(const GpConfig *gp_config,
+				   VpnChangedFunc changed_func)
+{
+	config = *gp_config;
+	changed = changed_func;
+
+	gp_path = g_find_program_in_path(config.gp);
+	if (!gp_path)
+		gp_path = g_strdup(config.gp);
+
+	start_poll();
+
+	return &backend;
+}

@@ -20,22 +20,7 @@
 #ifndef WMVPN_GP_H
 #define WMVPN_GP_H
 
-#include <glib.h>
-
-/* What the dock shows.  The AUTH to PASSCODE states are all part of one
-   connection attempt and differ only in what we are waiting for. */
-typedef enum {
-	GP_UNKNOWN,			/* no answer from globalprotect yet */
-	GP_DISCONNECTED,
-	GP_CONNECTING,
-	GP_AUTH,			/* a dialog is open */
-	GP_PUSH,			/* waiting for the push to be approved */
-	GP_PHONE,			/* waiting for the call to be answered */
-	GP_PASSCODE,			/* passcode sent, waiting for a verdict */
-	GP_CONNECTED,
-	GP_DISCONNECTING,
-	GP_ERROR			/* the last attempt failed */
-} GpState;
+#include "wmvpn-backend.h"
 
 typedef enum {
 	FACTOR_PUSH,
@@ -51,29 +36,11 @@ typedef struct {
 	guint interval;			/* seconds between status polls */
 } GpConfig;
 
-typedef void (*GpChangedFunc)(void);
+/* The interface GlobalProtect's client gives its tunnel on Linux. */
+#define GP_INTERFACE "gpd0"
 
-/* Start polling.  changed is called whenever wmvpn_gp_state() changes. */
-void wmvpn_gp_init(const GpConfig *config, GpChangedFunc changed);
-
-/* Stop any connection attempt in progress, leaving an established tunnel
-   alone. */
-void wmvpn_gp_shutdown(void);
-
-GpState wmvpn_gp_state(void);
-
-/* When the tunnel came up, on the g_get_monotonic_time() clock, or 0 when it
-   is not up. */
-gint64 wmvpn_gp_connected_since(void);
-
-/* Whether there is anything for wmvpn_gp_connect() or wmvpn_gp_stop() to do
-   right now. */
-gboolean wmvpn_gp_can_connect(void);
-gboolean wmvpn_gp_can_stop(void);
-
-void wmvpn_gp_connect(void);
-
-/* Disconnect, or abandon an attempt in progress. */
-void wmvpn_gp_stop(void);
+/* Start polling.  changed is called whenever the state changes. */
+const VpnBackend *wmvpn_gp_backend(const GpConfig *config,
+				   VpnChangedFunc changed);
 
 #endif /* WMVPN_GP_H */

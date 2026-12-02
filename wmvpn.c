@@ -24,12 +24,12 @@
 #include "wmvpn.h"
 #include "wmvpn-gp.h"
 #include "wmvpn-loop.h"
-#include "wmvpn-net.h"
+#include "wmvpn-nm.h"
 #include "wmvpn-ui.h"
 
 #define DEFAULT_INTERVAL 5
-#define DEFAULT_INTERFACE "gpd0"
 
+static const VpnBackend *backend;
 static UiButton button_held;
 
 /* Behave like any other push button: act on release, and only if the
@@ -69,9 +69,9 @@ static void button_release(int button, int state, int x, int y)
 		return;
 
 	if (held == UI_BUTTON_CONNECT)
-		wmvpn_gp_connect();
+		backend->connect();
 	else
-		wmvpn_gp_stop();
+		backend->stop();
 }
 
 /* libdockapp calls this when our window is destroyed.  Without a non-NULL
@@ -95,47 +95,81 @@ static FactorMode parse_factor(const char *factor)
 	return FACTOR_PUSH;
 }
 
+/* The NetworkManager backend, if it was asked for or there is a VPN for it
+   to drive; NULL to fall back on GlobalProtect's client. */
+static const VpnBackend *nm_backend(const char *name, const char *connection,
+				    gboolean gp_options)
+{
+	const VpnBackend *nm;
+	GError *error = NULL;
+
+	if (name && strcmp(name, "nm") != 0) {
+		if (strcmp(name, "globalprotect") != 0)
+			DAError("--backend must be nm or globalprotect, not "
+				"\"%s\"", name);
+		return NULL;
+	}
+	if (!name && !connection && gp_options)
+		return NULL;
+
+	nm = wmvpn_nm_backend(connection, wmvpn_ui_render, &error);
+	if (!nm && (name || connection))
+		DAError("%s", error->message);
+	g_clear_error(&error);
+
+	return nm;
+}
+
 int main(int argc, char *argv[])
 {
 	DACallbacks callbacks = {destroy, button_press, button_release,
 				 motion, NULL, NULL, NULL};
-	char *portal = NULL, *username = NULL, *factor = NULL;
-	char *gp = "globalprotect", *interface = DEFAULT_INTERFACE;
+	char *backend_name = NULL, *connection = NULL, *interface = NULL;
+	char *portal = NULL, *username = NULL, *factor = NULL, *gp = NULL;
 	int interval = DEFAULT_INTERVAL;
 	DAProgramOption options[] = {
-		{"-p", "--portal", "portal to connect to (default: the one "
-		 "GlobalProtect last used)", DOString, False, {&portal}},
-		{"-u", "--username", "username to log in as", DOString, False,
-		 {&username}},
-		{"-f", "--factor", "second factor: push, phone or ask "
-		 "(default: push)", DOString, False, {&factor}},
-		{"-i", "--interval", "seconds between status checks "
-		 "(default: 5)", DONatural, False, {&interval}},
+		{"-b", "--backend", "nm or globalprotect (default: "
+		 "NetworkManager if it has a VPN, else GlobalProtect)",
+		 DOString, False, {&backend_name}},
+		{"-c", "--connection", "NetworkManager connection, by name or "
+		 "UUID (default: the first VPN)", DOString, False,
+		 {&connection}},
+		{"-n", "--interface", "the tunnel's network interface "
+		 "(default: the backend's)", DOString, False, {&interface}},
+		{"-p", "--portal", "GlobalProtect portal to connect to "
+		 "(default: the one it last used)", DOString, False,
+		 {&portal}},
+		{"-u", "--username", "GlobalProtect username to log in as",
+		 DOString, False, {&username}},
+		{"-f", "--factor", "GlobalProtect second factor: push, phone "
+		 "or ask (default: push)", DOString, False, {&factor}},
+		{"-i", "--interval", "seconds between GlobalProtect status "
+		 "checks (default: 5)", DONatural, False, {&interval}},
 		{"-g", "--gp", "the GlobalProtect client "
 		 "(default: globalprotect)", DOString, False, {&gp}},
-		{"-n", "--interface", "the tunnel's network interface "
-		 "(default: " DEFAULT_INTERFACE ")", DOString, False,
-		 {&interface}},
 	};
 	GpConfig config;
 
 	DAParseArguments(argc, argv, options, G_N_ELEMENTS(options),
-			 "GlobalProtect VPN frontend as a Window Maker dockapp",
+			 "VPN frontend as a Window Maker dockapp",
 			 PACKAGE_STRING);
 
-	config.gp = gp;
-	config.portal = portal;
-	config.username = username;
-	config.factor = parse_factor(factor);
-	config.interval = interval > 0 ? interval : DEFAULT_INTERVAL;
+	backend = nm_backend(backend_name, connection,
+			     portal || username || factor || gp);
+	if (!backend) {
+		config.gp = gp ? gp : "globalprotect";
+		config.portal = portal;
+		config.username = username;
+		config.factor = parse_factor(factor);
+		config.interval = interval > 0 ? interval : DEFAULT_INTERVAL;
+		backend = wmvpn_gp_backend(&config, wmvpn_ui_render);
+	}
 
 	DAInitialize(NULL, PACKAGE_NAME, DOCKAPP_WIDTH, DOCKAPP_HEIGHT,
 		     argc, argv);
 	DASetCallbacks(&callbacks);
 
-	wmvpn_net_init(interface);
-	wmvpn_ui_init();
-	wmvpn_gp_init(&config, wmvpn_ui_render);
+	wmvpn_ui_init(backend, interface);
 	wmvpn_ui_render();
 	DAShow();
 
@@ -144,7 +178,7 @@ int main(int argc, char *argv[])
 	wmvpn_loop_attach_x_source(DADisplay);
 	wmvpn_loop_run();
 
-	wmvpn_gp_shutdown();
+	backend->shutdown();
 
 	return EXIT_SUCCESS;
 }

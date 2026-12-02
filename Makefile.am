@@ -11,13 +11,18 @@ wmvpn_SOURCES = \
 	wmvpn-ui.h \
 	wmvpn-gp.c \
 	wmvpn-gp.h \
+	wmvpn-backend.h \
 	wmvpn-net.c \
 	wmvpn-net.h \
+	wmvpn-nm.c \
+	wmvpn-nm.h \
+	wmvpn-nm-agent.c \
+	wmvpn-nm-agent.h \
 	wmvpn-askpass-client.c \
 	wmvpn-askpass-client.h
 
-wmvpn_CFLAGS = $(x11_CFLAGS) $(dockapp_CFLAGS) $(glib_CFLAGS)
-wmvpn_LDADD = $(dockapp_LIBS) $(x11_LIBS) $(glib_LIBS)
+wmvpn_CFLAGS = $(x11_CFLAGS) $(dockapp_CFLAGS) $(glib_CFLAGS) $(libnm_CFLAGS)
+wmvpn_LDADD = $(dockapp_LIBS) $(x11_LIBS) $(glib_LIBS) $(libnm_LIBS)
 
 wmvpn_askpass_SOURCES = wmvpn-askpass.c
 wmvpn_askpass_CFLAGS = $(WINGS_CFLAGS) $(x11_CFLAGS)

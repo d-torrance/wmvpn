@@ -20,7 +20,7 @@
 #ifndef WMVPN_UI_H
 #define WMVPN_UI_H
 
-#include <glib.h>
+#include "wmvpn-backend.h"
 
 typedef enum {
 	UI_BUTTON_NONE,
@@ -28,7 +28,9 @@ typedef enum {
 	UI_BUTTON_STOP
 } UiButton;
 
-void wmvpn_ui_init(void);
+/* Show the state of vpn, and the traffic through interface, or through the
+   backend's own interface if that is NULL. */
+void wmvpn_ui_init(const VpnBackend *vpn, const char *interface);
 
 /* Redraw from the current state.  Cheap; call whenever anything changes. */
 void wmvpn_ui_render(void);

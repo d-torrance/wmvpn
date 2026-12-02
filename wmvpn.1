@@ -1,15 +1,17 @@
 .TH WMVPN 1 "November 2026" "wmvpn 0.1" "User Commands"
 .SH NAME
-wmvpn \- GlobalProtect VPN frontend as a Window Maker dockapp
+wmvpn \- VPN frontend as a Window Maker dockapp
 .SH SYNOPSIS
 .B wmvpn
 [\fIOPTION\fR]...
 .SH DESCRIPTION
 .B wmvpn
-shows whether Palo Alto Networks' GlobalProtect VPN is connected and the
-traffic through it, with buttons to connect and to disconnect or abandon a
-connection in progress.
-It drives the
+shows whether a VPN is connected and the traffic through it, with buttons to
+connect and to disconnect or abandon a connection in progress.
+It drives either
+.BR NetworkManager (8),
+which covers WireGuard and the VPNs its plugins support, such as OpenVPN and
+openconnect's AnyConnect and GlobalProtect, or Palo Alto Networks' own
 .BR globalprotect (1)
 command line client.
 .PP
@@ -38,7 +40,27 @@ The left button connects, and the right one disconnects, or abandons a
 connection in progress.  Each is greyed out when there is nothing for it to
 do.
 .PP
-When GlobalProtect asks for credentials,
+.SS NetworkManager
+With NetworkManager, wmvpn drives one connection: the one given by
+.BR \-\-connection ,
+or the first VPN or WireGuard connection.  Under NetworkManager's default
+polkit rules, anyone logged in at the machine may bring it up and down, and
+may create a connection of their own with
+.BR "nmcli connection add" " ... " "connection.permissions user:" \fIUSER\fR.
+.PP
+wmvpn registers as a NetworkManager secret agent.  When a VPN needs a
+password or a login, it runs the authentication dialog of the VPN's plugin,
+as
+.BR nm-applet (1)
+would, so no other agent need be running.
+.PP
+NetworkManager does not say when a connection came up, so if it was already
+up when wmvpn started, the time connected is counted from then.
+.SS GlobalProtect
+.B wmvpn
+runs the
+.B globalprotect
+client on a pseudo-terminal.  When it asks for credentials,
 .BR wmvpn-askpass (1)
 opens a dialog for the username, password and second factor.  When it asks
 only for the second factor, the default given by
@@ -52,6 +74,23 @@ Between attempts the status is polled with
 .BR "globalprotect show \-\-status" ,
 so changes made elsewhere are reflected on the dock.
 .SH OPTIONS
+.TP
+.BR \-b ", " \-\-backend " \fBnm\fR|\fBglobalprotect\fR"
+What to drive.  By default, NetworkManager if
+.B \-\-connection
+is given or it has a VPN or WireGuard connection, unless any of the
+GlobalProtect options below are given; otherwise GlobalProtect.
+.TP
+.BR \-c ", " \-\-connection " \fINAME\fR"
+NetworkManager connection to drive, by name or UUID.
+.TP
+.BR \-n ", " \-\-interface " \fINAME\fR"
+The tunnel's network interface, whose traffic is shown.  By default it is
+the one NetworkManager set up, or
+.B gpd0
+with GlobalProtect.
+.PP
+These apply to GlobalProtect only:
 .TP
 .BR \-p ", " \-\-portal " \fIHOST\fR"
 Portal to connect to.  By default GlobalProtect uses the one it last used.
@@ -69,10 +108,8 @@ Seconds between status checks (default: 5).
 .BR \-g ", " \-\-gp " \fIPATH\fR"
 The GlobalProtect client (default:
 .BR globalprotect ).
-.TP
-.BR \-n ", " \-\-interface " \fINAME\fR"
-The tunnel's network interface, whose traffic is shown (default:
-.BR gpd0 ).
+.PP
+And as for any dockapp:
 .TP
 .BR \-w ", " \-\-windowed
 Run in an ordinary window rather than as a dockapp.
@@ -91,9 +128,12 @@ The dialog program to use instead of
 .B G_MESSAGES_DEBUG
 Set to
 .B all
-to log the conversation with the client.  Answers are never logged.
+to log state changes and the conversation with the GlobalProtect client.
+Answers are never logged.
 .SH SEE ALSO
 .BR wmvpn-askpass (1),
+.BR NetworkManager (8),
+.BR nmcli (1),
 .BR globalprotect (1),
 .BR wmaker (1)
 .SH AUTHOR

@@ -52,32 +52,41 @@ static guint64 delta(guint64 now, guint64 *last)
 	return d;
 }
 
-void wmvpn_net_init(const char *name)
+static char *counter_path(const char *name, const char *counter)
 {
-	interface = g_strdup(name);
-	rx_path = g_build_filename("/sys/class/net", name, "statistics",
-				   "rx_bytes", NULL);
-	tx_path = g_build_filename("/sys/class/net", name, "statistics",
-				   "tx_bytes", NULL);
+	return g_build_filename("/sys/class/net", name, "statistics", counter,
+				NULL);
+}
 
-	/* Start from whatever has already gone through. */
-	if (!read_counter(rx_path, &last_rx) ||
+/* Start from whatever has already gone through a newly watched
+   interface. */
+static void watch(const char *name)
+{
+	g_free(interface);
+	g_free(rx_path);
+	g_free(tx_path);
+	interface = g_strdup(name);
+	rx_path = name ? counter_path(name, "rx_bytes") : NULL;
+	tx_path = name ? counter_path(name, "tx_bytes") : NULL;
+
+	if (!name || !read_counter(rx_path, &last_rx) ||
 	    !read_counter(tx_path, &last_tx))
 		last_rx = last_tx = 0;
 }
 
-const char *wmvpn_net_interface(void)
-{
-	return interface;
-}
-
-void wmvpn_net_sample(guint64 *rx, guint64 *tx)
+void wmvpn_net_sample(const char *name, guint64 *rx, guint64 *tx)
 {
 	guint64 now_rx, now_tx;
 
-	if (!read_counter(rx_path, &now_rx) ||
+	*rx = *tx = 0;
+
+	if (g_strcmp0(name, interface) != 0) {
+		watch(name);
+		return;
+	}
+
+	if (!interface || !read_counter(rx_path, &now_rx) ||
 	    !read_counter(tx_path, &now_tx)) {
-		*rx = *tx = 0;
 		last_rx = last_tx = 0;
 		return;
 	}
