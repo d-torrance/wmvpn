@@ -507,20 +507,23 @@ void wmvpn_ui_init(const VpnBackend *vpn, const char *vpn_interface)
 	load_icon(&connect_icon, connect_xpm);
 	load_icon(&stop_icon, stop_xpm);
 
-	/* Clear the corners outside the face so the dock tile shows. */
+	/* Keep only the display and the buttons, so the dock tile shows around
+	   and between them. */
 	mask = DAMakeShape();
 	mask_gc = XCreateGC(DADisplay, mask, 0, NULL);
 	XSetForeground(DADisplay, mask_gc, 0);
 	XFillRectangle(DADisplay, mask, mask_gc, 0, 0, DOCKAPP_WIDTH,
 		       DOCKAPP_HEIGHT);
 	XSetForeground(DADisplay, mask_gc, 1);
-	XFillRectangle(DADisplay, mask, mask_gc, FACE_X, FACE_Y, FACE_SIZE,
-		       FACE_SIZE);
+	XFillRectangle(DADisplay, mask, mask_gc, DISPLAY_X, DISPLAY_Y,
+		       DISPLAY_WIDTH, DISPLAY_HEIGHT);
+	XFillRectangle(DADisplay, mask, mask_gc, CONNECT_X, BUTTON_Y,
+		       BUTTON_WIDTH, BUTTON_HEIGHT);
+	XFillRectangle(DADisplay, mask, mask_gc, STOP_X, BUTTON_Y,
+		       BUTTON_WIDTH, BUTTON_HEIGHT);
 	XFreeGC(DADisplay, mask_gc);
 	DASetShape(mask);
 	XFreePixmap(DADisplay, mask);
-
-	fill(COLOR_FACE, 0, 0, DOCKAPP_WIDTH, DOCKAPP_HEIGHT);
 
 	g_timeout_add_seconds(1, sample, NULL);
 }

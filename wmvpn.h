@@ -23,7 +23,8 @@
 #define DOCKAPP_WIDTH 64
 #define DOCKAPP_HEIGHT 64
 
-/* Everything outside this square is shaped away so the dock tile shows. */
+/* The square the display and buttons fill.  Everything else, including
+   the gaps between them, is shaped away so the dock tile shows. */
 #define FACE_X 4
 #define FACE_Y 4
 #define FACE_SIZE 56
