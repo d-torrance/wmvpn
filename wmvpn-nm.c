@@ -155,6 +155,11 @@ static void update(void)
 	track(find_active(find_connection()));
 	new_state = current_state();
 
+	/* An attempt from anywhere supersedes the one that failed. */
+	if (new_state == VPN_CONNECTING || new_state == VPN_AUTH ||
+	    new_state == VPN_CONNECTED)
+		failed = FALSE;
+
 	if (attempt_active && new_state == VPN_CONNECTED) {
 		attempt_active = FALSE;
 	} else if (attempt_active && new_state == VPN_DISCONNECTED) {
